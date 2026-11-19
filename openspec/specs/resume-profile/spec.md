@@ -45,12 +45,17 @@ Profile 记录 MUST 包含：
 
 ### Requirement: 画像驱动选题信号
 
-画像 SHALL 向面试引擎提供两类选题信号：**技能信号**（skills 用于匹配题库 topic/tags）与**项目信号**（projects 用于生成项目深挖题）。引擎消费信号时的具体策略由 interview-engine 规格定义，本规格只保证信号可用且结构化。
+画像 SHALL 向面试引擎提供两类选题信号：**技能信号**（skills 用于匹配题库）与**项目信号**（projects 用于生成项目深挖题）。技能信号匹配 SHALL 支持双路：topic/tags 精确匹配（技能词与专题名一致时优先）与语义匹配（技能文本经嵌入后在题库向量召回，如「JVM 调优」召回「GC 算法」类题目）。引擎消费信号时的具体策略由 interview-engine 规格定义，本规格只保证信号可用且结构化。
 
 #### Scenario: 画像含 Kafka 技能且题库含 Kafka 专题
 
 - **WHEN** 面试引擎请求技能信号
-- **THEN** 信号中 Kafka 可用于匹配题库 `topic=Kafka` 与 `tags` 含 `Kafka` 的题目
+- **THEN** 信号中 Kafka 精确匹配题库 `topic=Kafka` 与 `tags` 含 `Kafka` 的题目
+
+#### Scenario: 技能与专题名不一致时的语义召回
+
+- **WHEN** 画像技能为「JVM 调优」而题库无同名专题
+- **THEN** 语义匹配通道召回 GC/内存结构相关题目进入候选池，面试不因标签对不上而漏掉考点
 
 ### Requirement: 画像缺失时的降级
 

@@ -20,7 +20,7 @@ created → questioning ⇄ (follow_up | next_question) → finished → reporte
 
 ### Requirement: 会话状态机
 
-系统 SHALL 以显式状态机驱动会话，状态迁移 MUST 可持久化（SQLite `sessions` / `turns` 表）。任意时刻中断进程后重启，会话 MUST 能从数据库恢复到最后状态，不丢失已完成的轮次。
+系统 SHALL 以显式状态机驱动会话，状态迁移 MUST 可持久化（PostgreSQL `sessions` / `turns` 表）。任意时刻中断进程后重启，会话 MUST 能从数据库恢复到最后状态，不丢失已完成的轮次。
 
 #### Scenario: 中断恢复
 

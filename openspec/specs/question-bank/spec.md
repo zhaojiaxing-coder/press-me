@@ -19,23 +19,25 @@
 | source | 文本 | 非空；来源标识，如 `local:agent-interview`、`feishu:<doc_token>`、`url:<域名>` |
 | tags | 文本列表 | 可空；细分标签，如 `["索引","事务"]` |
 | content_hash | 文本 | 非空；`title+body` 的 SHA-256，用于增量导入去重 |
+| embedding | 向量(1024) | 可空；pgvector 存储，由 `pressme embed` 或导入后自动生成；为空的题仅参与 BM25 通道 |
+| embedded_at | 时间戳 | 可空；嵌入完成时间，用于断点续嵌与增量判定 |
 | created_at / updated_at | 时间戳 | 自动维护 |
 
 ## Requirements
 
 ### Requirement: 统一题目 schema 与存储
 
-系统 SHALL 使用单一 SQLite 库存储全部导入的题目，库文件位于 `data/pressme.db`（默认路径可配置）。所有导入通道 MUST 产出同一 schema 的记录，禁止各通道私有存储格式。
+系统 SHALL 使用单一 PostgreSQL 库存储全部导入的题目（本地开发由 Docker Compose 提供，连接串可配置）。所有导入通道 MUST 产出同一 schema 的记录，禁止各通道私有存储格式。
 
 #### Scenario: 首次导入后题目可检索
 
 - **WHEN** 任一导入通道成功导入至少一道题
-- **THEN** 该题以统一 schema 落入 `data/pressme.db`，且可被检索接口按关键词召回
+- **THEN** 该题以统一 schema 落入 PostgreSQL 库，且可被检索接口按关键词与语义双通道召回
 
-#### Scenario: 库文件不存在时自动初始化
+#### Scenario: schema 不存在时自动初始化
 
-- **WHEN** 任何命令在 `data/pressme.db` 不存在时启动
-- **THEN** 系统自动建表后继续，不要求用户手动执行建库步骤
+- **WHEN** 任何命令在目标库的 schema 不存在时启动
+- **THEN** 系统自动建表（含 pgvector 扩展与向量列）后继续，不要求用户手动执行建库步骤
 
 ### Requirement: 本地文件导入
 
@@ -79,19 +81,55 @@
 - **WHEN** 对一个公开的八股文页面 URL 执行导入
 - **THEN** 页面中的题目被解析入库，`source` 记为 `url:<域名>`；若页面结构无法解析出题目，系统报告失败原因且不写库
 
-### Requirement: 检索接口
+### Requirement: 混合检索接口
 
-系统 SHALL 提供基于 BM25 的关键词检索：输入查询词与可选 topic 过滤，返回按相关度排序的题目列表（默认 top 20）。检索 MUST 在题目标题、正文、答案、标签四字段上建索引。当查询词命中多个同题不同源记录时，系统 SHALL 按 `content_hash` 去重后返回。
+系统 SHALL 提供 BM25 与向量双通道检索，并以 RRF（Reciprocal Rank Fusion）融合结果：输入查询词与可选 topic 过滤，返回按融合分排序的题目列表（默认 top 20）。
 
-#### Scenario: 按专题检索
+- BM25 通道 MUST 在题目标题、正文、答案、标签四字段上建索引；
+- 向量通道 MUST 对 `title + body + answer` 拼接文本的嵌入做 pgvector 余弦相似度检索；
+- 两通道 MUST 各取 top 50 候选后按 `score(d) = Σ 1/(k + rank_i(d))`（k=60）融合；
+- 当查询词命中多个同题不同源记录时，系统 SHALL 按 `content_hash` 去重后返回。
+
+#### Scenario: 关键词检索（术语精确）
 
 - **WHEN** 以查询词「索引 下推」且 `topic=MySQL` 检索
-- **THEN** 返回 MySQL 专题中包含这两个词的题目，按 BM25 分降序
+- **THEN** 返回 MySQL 专题中包含这两个词的题目，BM25 通道主导排序
+
+#### Scenario: 语义检索（关键词不重叠）
+
+- **WHEN** 以查询词「JVM 调优经验」检索，题库中相关题为「GC 算法」「内存结构」（标题与正文不含「调优」一词）
+- **THEN** 向量通道召回这些语义相关题并进入融合结果，即使 BM25 通道零命中
+
+#### Scenario: 嵌入缺失或服务不可用时的降级
+
+- **WHEN** 题目尚未嵌入（`embedding` 为空）或嵌入服务当前不可用
+- **THEN** 检索自动退化为纯 BM25 通道，结果可用且不报错，降级 MUST 在日志中留痕
 
 #### Scenario: 空库检索
 
 - **WHEN** 库中无任何题目时执行检索
 - **THEN** 返回空列表，不报错
+
+### Requirement: 题目嵌入
+
+系统 SHALL 提供 `pressme embed` 命令对语料生成向量嵌入：默认仅处理 `embedding` 为空的题目（增量嵌入），`--all` 强制全量重嵌。三个导入通道成功入库新题后，MUST 自动对新题触发嵌入（自动嵌入可通过配置关闭，退化为仅手动命令）。
+
+嵌入 MUST 通过 `EmbeddingProvider` 协议完成（默认 DashScope `text-embedding-v3`，1024 维，与 pgvector 列宽一致）。单条嵌入失败 MUST NOT 阻塞整批：记录失败原因，该题退化为仅 BM25 可召回。
+
+#### Scenario: 增量嵌入
+
+- **WHEN** 库中 100 题已嵌入、20 题未嵌入时执行 `pressme embed`
+- **THEN** 仅对 20 题调用嵌入 API，输出「跳过 100 / 新增嵌入 20 / 失败 N」
+
+#### Scenario: 导入后自动嵌入
+
+- **WHEN** 导入一份含 10 道新题的 md 文件且自动嵌入开启
+- **THEN** 10 题入库后立即完成嵌入，向量通道可召回它们
+
+#### Scenario: 嵌入 API 失败
+
+- **WHEN** 嵌入过程中 API 返回错误（配额耗尽或网络故障）
+- **THEN** 已成功的嵌入保留，失败题目标记为未嵌入并输出失败原因；命令以非零码退出，但题目数据不丢失、不损坏
 
 ### Requirement: 语料与代码分离
 

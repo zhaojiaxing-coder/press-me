@@ -22,7 +22,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 ## Tech stack
 
-Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + SQLite · DashScope（Qwen，可切 Ollama）· pytest + 录放 mock · 原生 JS 单页前端（零构建链）
+Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL/pgvector · DashScope Qwen + text-embedding-v3（可切 Ollama）· pytest + 录放 mock · 原生 JS 单页前端（零构建链）
 
 所有回复使用中文。
 

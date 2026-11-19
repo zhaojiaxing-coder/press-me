@@ -5,7 +5,8 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.12">
   <img src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
-  <img src="https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
+  <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+  <img src="https://img.shields.io/badge/pgvector-vector%20search-00b8a9?style=flat-square" alt="pgvector">
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT">
 </p>
 
@@ -21,7 +22,7 @@
 
 | 模块 | 能力 |
 |---|---|
-| 题库管理 | 三通道导入（本地 md/xml、飞书文档增量同步、外部 URL 一次性导入）→ 统一 schema → BM25 检索 |
+| 题库管理 | 三通道导入（本地 md/xml、飞书文档增量同步、外部 URL 一次性导入）→ 统一 schema → BM25 + pgvector 混合检索（RRF 融合） |
 | 简历画像 | PDF 本地解析 → 技能 + 项目结构，支持人工校正；无画像时降级为通用题库模式 |
 | 面试引擎 | 显式状态机（可中断恢复）+ 结构化 rubric 评估 + 可插拔出题/追问策略 |
 | 面试报告 | 维度均分、专题强弱项、逐轮摘要、改进建议，Markdown 持久化 |
