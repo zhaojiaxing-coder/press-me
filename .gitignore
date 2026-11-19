@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# press-me local data — real corpus and resume are NEVER committed.
+# The repository ships code + sample questions only.
+/data/*.db
+/data/*.sqlite*
+/data/raw/
+/data/resume/
+*.pdf
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# OS
+.DS_Store

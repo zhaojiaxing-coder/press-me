@@ -1,0 +1,76 @@
+# press-me
+
+**AI 模拟面试官** —— 灌入你的简历与技术题库，AI 面试官据此出题、评估回答、决定追问或换题，面试结束输出维度评分与弱项报告。
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
+  <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT">
+</p>
+
+## 为什么做这个项目
+
+市面上的 mock interview 工具大多是通用聊天式：不接你的个人语料、不追问答细节、不给可度量的反馈。press-me 的三个立身点：
+
+- **语料驱动** —— 问题与追问锚定在你自己的题库与简历项目上，而不是通用八股随机抽题；
+- **追问机制** —— 面试体验的核心是被追问：回答模糊则追问细节，答错则纠正引导，答透则加深一层，由结构化评估驱动决策；
+- **可度量** —— 每场面试产出四维度评分（准确性 / 深度 / 表达 / 真实性）与弱项清单，可跨会话对比。
+
+## 功能总览
+
+| 模块 | 能力 |
+|---|---|
+| 题库管理 | 三通道导入（本地 md/xml、飞书文档增量同步、外部 URL 一次性导入）→ 统一 schema → BM25 检索 |
+| 简历画像 | PDF 本地解析 → 技能 + 项目结构，支持人工校正；无画像时降级为通用题库模式 |
+| 面试引擎 | 显式状态机（可中断恢复）+ 结构化 rubric 评估 + 可插拔出题/追问策略 |
+| 面试报告 | 维度均分、专题强弱项、逐轮摘要、改进建议，Markdown 持久化 |
+| LLM 抽象 | Provider 协议 + DashScope/Ollama 双实现 + 录放 mock，测试全离线 |
+
+## 快速开始
+
+```bash
+git clone https://gitee.com/have-a-cup-of-java11/press-me.git
+cd press-me
+make setup     # 建环境 + 灌 20 条示例题（无需任何 API Key）
+make serve     # http://localhost:8000
+```
+
+配置模型供应商（可选，示例题模式可用 mock 跑通全流程）：
+
+```bash
+cp .env.example .env
+# 编辑 .env：PRESSME_LLM_PROVIDER=dashscope + PRESSME_DASHSCOPE_API_KEY=...
+```
+
+导入你自己的语料（真实语料只落本地库，不进仓库）：
+
+```bash
+pressme import file ~/agent-interview/JVM面试必会-21题.md
+pressme sync feishu --folder <你的飞书文件夹 token>
+pressme profile import ~/Downloads/简历.pdf
+pressme interview start
+```
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [openspec/project.md](openspec/project.md) | 项目定位、技术约束、**扩展点设计**、术语表 |
+| [docs/architecture.md](docs/architecture.md) | 分层架构、数据流、设计决策、测试策略 |
+| [openspec/specs/](openspec/specs/) | 5 个能力规格（现行行为契约，SHALL/WHEN-THEN） |
+| [AGENTS.md](AGENTS.md) | 协作规约与硬约束 |
+
+## 设计原则
+
+1. **核心稳定，边缘可插拔** —— LLM 供应商、语料来源、面试策略、面试类型、报告格式均为「新文件 + 注册」式扩展，核心引擎零修改（见 project.md 扩展点表）。
+2. **语料与代码分离** —— 仓库只含代码与自写示例题；真实语料（简历、第三方题库原文）是版权与隐私红线，一律本地存放。
+3. **测试离线可复现** —— LLM 调用经协议抽象 + 录放 mock，`pytest` 不需要任何密钥。
+
+## 当前状态
+
+规格阶段：5 个能力规格（question-bank / resume-profile / interview-engine / report / llm-provider）已写完，实现按「题库 → LLM 抽象 → 面试引擎 → 画像 → 报告」顺序推进。欢迎通过 Issue 交流。
+
+## License
+
+[MIT](LICENSE)
