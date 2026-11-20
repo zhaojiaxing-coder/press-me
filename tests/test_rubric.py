@@ -26,7 +26,7 @@ thresholds:
 
 
 def test_load_resolves_config_from_cwd(monkeypatch: pytest.MonkeyPatch) -> None:
-    """wheel 安装后包相对路径失效：CWD 下的 config/ 必须优先命中。"""
+    """CWD 下的 config/ 优先于包内默认：用户目录的配置是显式覆盖。"""
     with tempfile.TemporaryDirectory() as raw:
         root = Path(raw)
         (root / "config").mkdir()
@@ -49,6 +49,7 @@ def test_load_rejects_inverted_thresholds() -> None:
         )
         with pytest.raises(RubricError, match="weak"):
             load(str(bad))
+
 
 def test_load_works_from_any_cwd(monkeypatch: pytest.MonkeyPatch) -> None:
     """装完之后从任意目录启动也要能读到配置（CWD 无 config/ 时靠包内或仓库兜底）。"""
