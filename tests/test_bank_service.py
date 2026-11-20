@@ -15,6 +15,9 @@ FIXTURES = Path(__file__).parent / "fixtures"
 JVM = FIXTURES / "jvm.md"
 REDIS = FIXTURES / "redis.xml"
 
+# 向量列是 vector(1024)：测试用同一维度的单位向量，避免维度不匹配
+UNIT = [1.0] + [0.0] * 1023
+
 
 def test_import_is_idempotent_by_content_hash(temp_db: None) -> None:
     first = bank.import_path(JVM)
@@ -108,15 +111,14 @@ def test_search_uses_vector_channel_when_query_vector_given(temp_db: None) -> No
 
     from pressme.db import session_scope
     from pressme.models import Question
-    from pressme.retrieve.vector import encode
 
     bank.import_path(JVM)
     with session_scope() as session:
         for question in session.query(Question):
-            question.embedding = encode([1.0, 0.0])
+            question.embedding = UNIT
             question.embedded_at = datetime.now()
 
-    outcome = bank.search("JVM", query_vector=[1.0, 0.0], limit=5)
+    outcome = bank.search("JVM", query_vector=UNIT, limit=5)
 
     assert outcome.degraded is False
     assert outcome.hits
@@ -129,12 +131,11 @@ def test_search_stays_degraded_without_query_vector(temp_db: None) -> None:
 
     from pressme.db import session_scope
     from pressme.models import Question
-    from pressme.retrieve.vector import encode
 
     bank.import_path(JVM)
     with session_scope() as session:
         for question in session.query(Question):
-            question.embedding = encode([1.0, 0.0])
+            question.embedding = UNIT
             question.embedded_at = datetime.now()
 
     outcome = bank.search("JVM", limit=5)

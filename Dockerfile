@@ -24,11 +24,8 @@ COPY --from=web /out ./src/pressme/web/dist
 # 不在构建期 seed：构建期写的是 /app/data，运行期读的是 /data 卷，会得到空库
 RUN pip install --no-cache-dir .
 
-ENV PRESSME_DB_PATH=/data/pressme.db
-VOLUME ["/data"]
-
 EXPOSE 8000
 
 # 容器内必须监听 0.0.0.0 才能被端口映射；暴露面由 compose 的 127.0.0.1:8000:8000 收敛
-# 启动时 seed（幂等：按 content_hash 跳过已存在的题），再 exec 让 uvicorn 接管 PID 1
+# 启动时 seed（幂等）；数据库由 compose 的 healthcheck 保证已就绪
 CMD ["sh", "-c", "python scripts/seed_samples.py && exec uvicorn pressme.api.main:app --host 0.0.0.0 --port 8000"]

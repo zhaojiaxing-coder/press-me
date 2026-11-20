@@ -1,4 +1,4 @@
-.PHONY: setup test lint serve web web-dev web-check web-test wheel-check ci reset-db clean
+.PHONY: setup test lint pg-up pg-down serve web web-dev web-check web-test wheel-check ci reset-db clean
 
 setup:
 	python3.12 -m venv .venv
@@ -12,12 +12,27 @@ lint:
 	.venv/bin/ruff check src tests
 	.venv/bin/mypy src
 
+# PostgreSQL + pgvector（唯一支持的存储）。不依赖 compose 插件：
+# 已存在同名容器则 start，否则 run；随后阻塞到 pg_isready 通过。
+PG_CONTAINER ?= pressme-pg
+pg-up:
+	@docker start $(PG_CONTAINER) >/dev/null 2>&1 || docker run -d --name $(PG_CONTAINER) \
+		-e POSTGRES_USER=pressme -e POSTGRES_PASSWORD=pressme -e POSTGRES_DB=pressme \
+		-p 127.0.0.1:5432:5432 pgvector/pgvector:pg16 >/dev/null
+	@printf "等待 PostgreSQL 就绪"; \
+	while ! docker exec $(PG_CONTAINER) pg_isready -U pressme -d pressme >/dev/null 2>&1; do \
+		printf "."; sleep 1; \
+	done; echo " ok"
+
+pg-down:
+	docker stop $(PG_CONTAINER) >/dev/null
+
 serve:
 	.venv/bin/uvicorn pressme.api.main:app --reload --port 8000
 
-# 结构变更即破坏性变更：不做历史数据迁移，旧库一律视为脏数据重建（见 AGENTS）
+# 结构变更即破坏性变更：不做历史数据迁移，整库重建（见 AGENTS）
 reset-db:
-	.venv/bin/python -c "from pressme.config import settings; p = settings.db_path; p.unlink(missing_ok=True); print(f'已删除 {p}')"
+	.venv/bin/python -c "from pressme.db import reset_schema; reset_schema(); print('schema 已重建')"
 	.venv/bin/python scripts/seed_samples.py
 
 # 前端（需 Node 22+）；未构建时 `GET /` 返回构建提示页

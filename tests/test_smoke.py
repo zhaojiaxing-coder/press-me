@@ -8,30 +8,18 @@
 from __future__ import annotations
 
 import hashlib
-import tempfile
-from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from pressme.api.main import app, create_app
-from pressme.config import settings
 from scripts.seed_samples import content_hash
 
 
 @pytest.fixture
-def web_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    """「前端已构建」的应用：临时 dist，不依赖 make web 的产物。
-
-    用 TemporaryDirectory 而不是 pytest 的 tmp_path：后者的基目录在
-    本机沙箱的 mkdir 拦截下会 EEXIST，属环境限制，与用例语义无关。
-    """
-    with tempfile.TemporaryDirectory() as raw:
-        dist = Path(raw)
-        (dist / "index.html").write_text("<!doctype html><title>spa</title>", encoding="utf-8")
-        monkeypatch.setattr(settings, "web_dir", dist)
-        yield TestClient(create_app())
+def web_client(tmp_dist) -> TestClient:  # noqa: ANN001 - 夹具注入
+    """「前端已构建」的应用：临时 dist，不依赖 make web 的产物。"""
+    return TestClient(create_app())
 
 
 def test_health_returns_ok() -> None:

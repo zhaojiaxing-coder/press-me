@@ -20,7 +20,7 @@
 | tags | 文本列表 | 可空；细分标签，如 `["索引","事务"]` |
 | content_hash | 文本 | 非空；`SHA-256(UTF-8(title + "\n" + body))`，用于增量导入去重。所有导入通道与 seed 脚本 MUST 使用同一拼接规范，否则跨通道去重失效。唯一约束为 `(content_hash, source)`——同一道题来自 md 与飞书时各存一条，检索按 `content_hash` 去重；若只对 `content_hash` 建唯一索引，「多源同题去重」这条检索需求将永不触发 |
 | excluded | 布尔 | 缺省 `false`；为 `true` 的题 MUST NOT 参与检索与选题（如 HR/行为面语料），标记可逆、不删数据 |
-| embedding | 向量（默认 1024 维） | 可空；目标为 pgvector 存储（维度契约见 embedding-provider 规格），骨架期暂以 JSON 文本列存放（见 architecture §6）；由嵌入触发入口（HTTP）或导入后自动生成；为空的题仅参与 BM25 通道 |
+| embedding | `vector(1024)` | 可空；pgvector 原生列，配 HNSW 索引（`vector_cosine_ops`）；维度契约见 embedding-provider 规格；由嵌入触发入口（HTTP）或导入后自动生成；为空的题仅参与 BM25 通道 |
 | embedded_at | 时间戳 | 可空；嵌入完成时间，用于断点续嵌与增量判定 |
 | created_at / updated_at | 时间戳 | 自动维护 |
 
@@ -30,7 +30,7 @@
 
 系统 SHALL 使用单一 PostgreSQL 库存储全部导入的题目（本地开发由 Docker Compose 提供，连接串可配置）。所有导入通道 MUST 产出同一 schema 的记录，禁止各通道私有存储格式。
 
-**现状**：骨架期为 SQLite + 纯 BM25（向量通道待 embedding-provider 落地）；PostgreSQL/pgvector 是目标契约，迁移路径见 `docs/architecture.md` §6 与 `docs/todo.md`。下列场景描述目标行为。
+**现状**：存储已是 **PostgreSQL 16 + pgvector 单栈**，`embedding` 为原生 `vector(1024)` 并建有 HNSW（`vector_cosine_ops`）索引；向量通道在调用方提供 `query_vector` 时启用，否则按规格降级为纯 BM25。EmbeddingProvider 尚未实现，是「谁来产出 query 向量」的唯一缺口。
 
 #### Scenario: 首次导入后题目可检索
 

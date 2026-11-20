@@ -19,7 +19,7 @@ from pressme.hashing import content_hash
 from pressme.ingest.base import ImporterError
 from pressme.ingest.local_file import LocalFileImporter
 from pressme.models import Question
-from pressme.retrieve import vector as vector_channel
+from pressme.retrieve import pgvector as vector_channel
 from pressme.retrieve.hybrid import Candidate, rank
 
 logger = logging.getLogger(__name__)
@@ -279,11 +279,10 @@ def search(
 
         vector_scores: dict[int, float] | None = None
         if query_vector is not None:
-            vector_hits = vector_channel.search(
-                ((row.id, row.embedding) for row in rows), query_vector, limit=50
-            )
-            if vector_hits:
-                vector_scores = {hit.id: hit.score for hit in vector_hits}
+            # 走 pgvector：SQL 侧用 <=> 排序，不在 Python 里全表算余弦
+            found = vector_channel.score(session, query_vector, limit=50, topic=topic)
+            if found:
+                vector_scores = found
 
         result = rank(candidates, query, vector_scores=vector_scores, limit=limit)
 

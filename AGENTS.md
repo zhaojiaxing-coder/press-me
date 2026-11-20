@@ -17,6 +17,10 @@ make ci                                           # ruff + mypy + pytest + vue-t
 .venv/bin/ruff check src tests
 .venv/bin/mypy src                                # strict 配置在 pyproject.toml
 
+# 数据库（唯一支持 PostgreSQL + pgvector；测试用独立库 pressme_test）
+make pg-up                                        # docker 拉起 pgvector/pgvector:pg16
+make reset-db                                     # 重建 schema + 灌示例题
+
 # 语料导入（CLI 的唯一职责：文件系统批量；其余操作走 HTTP 与前端）
 .venv/bin/pressme import tests/fixtures/    # 文件或目录（递归），按 content_hash 去重
 
@@ -32,7 +36,7 @@ cd frontend && npm test                   # vitest（SSE 分帧）
 
 ## Tech stack
 
-Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL/pgvector · DashScope Qwen + text-embedding-v3（可切 Ollama）· pytest + 录放 mock · Vue 3 + Vite + TypeScript 单页（Pinia / Router / ECharts，不引组件库）
+Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL 16 / pgvector（HNSW）· DashScope Qwen + text-embedding-v3（可切 Ollama）· pytest + 录放 mock · Vue 3 + Vite + TypeScript 单页（Pinia / Router / ECharts，不引组件库）
 
 所有回复使用中文。
 

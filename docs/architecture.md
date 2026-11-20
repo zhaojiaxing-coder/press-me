@@ -71,7 +71,8 @@ POST /sessions/{id}/answer
 
 | 决策 | 选择 | 理由 | 被拒绝的替代 |
 |---|---|---|---|
-| 检索 | 混合检索：BM25 + pgvector 向量 + RRF 融合 | BM25 保术语精确匹配；向量补语义关联（「JVM 调优」→「GC 算法」关键词不重叠）；RRF 免分数归一化 | 纯 BM25：语义关联题召回不到；纯向量：术语题（「MVCC」）精度差；Qdrant/Milvus：千题量级引独立服务属过度工程 |
+| 检索 | 混合检索：BM25 + pgvector 向量 + RRF 融合 | BM25 保术语精确匹配；向量补语义关联（「JVM 调优」→「GC 算法」关键词不重叠）；RRF 免分数归一化 |
+| 向量索引 | pgvector HNSW（`vector_cosine_ops`） | 1 万条 × 1024 维实测：HNSW 中位 **0.5ms**，PG 顺序全扫 16ms，进程内「取回 + 纯 Python 余弦」**667ms**（取回 306 + 计算 361）。索引把检索从 O(N) 变成近似 O(log N)，1 万以上才谈得上交互式 | 纯 BM25：语义关联题召回不到；纯向量：术语题（「MVCC」）精度差；Qdrant/Milvus：千题量级引独立服务属过度工程 |
 | 对话传输 | SSE | 单向流式、断线可重连、比 WS 轻 | WebSocket：面试无需双向高频，WS 徒增复杂度 |
 | LLM 调用 | 协议 + 录放 mock | 单测离线、CI 无密钥、可换供应商 | 直连 SDK：锁死供应商，测试发真实请求 |
 | 状态持久化 | PostgreSQL + 显式状态机 | 中断可恢复；状态迁移可单测；与 pgvector 同库，向量与业务数据免双源同步 | 内存态：进程一死面试全丢 |
@@ -178,7 +179,7 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 
 **当前骨架与目标的差距**（实现 question-bank 时一并收口，此前部署文件不代表目标形态）：
 
-- 存储仍为 SQLite：`db.py` 写死 `sqlite:///`、`config.py` 只有 `db_path`；需改为 `PRESSME_DB_URL` 可配、默认 PostgreSQL。`Question` 已补 `excluded` / `embedding` / `embedded_at`；`embedding` 为 JSON 文本、检索在进程内算余弦，迁移 pgvector 时改 `vector` 列与 `<=>` 查询；
+- ~~存储为 SQLite~~ 已切换为 **PostgreSQL 16 + pgvector 单栈**（SQLite 路径删除）：`config.db_url` 唯一入口，`embedding` 是原生 `vector(1024)`，检索走 `<=>`；`init_db()` 建 `vector` 扩展与 HNSW 索引（`vector_cosine_ops`）；
 - 结构变更不做数据迁移：旧库一律视为脏数据，`make reset-db` 重建；`init_db()` 启动时校验关键列并给出该指示；
 - `docker-compose.yml` 现为单服务、`Dockerfile` 用 `PRESSME_DB_PATH`，均为骨架期产物；需补 pgvector 服务并改连接串；
 - ~~CLI 命令树~~ 已收缩为单一职责：只保留 `pressme import <文件|目录>`（文件系统批量，前端做不到）与 `version`；统计/检索/排除/面试/报告一律走 HTTP 与工作台，不再维护第二套入口；

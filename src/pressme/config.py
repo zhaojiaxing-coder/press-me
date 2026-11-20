@@ -37,8 +37,8 @@ class Settings(BaseSettings):
     abandon_after_hours: int = 24
     report_retry_minutes: int = 5
 
-    # 存储
-    db_path: Path = Path("data/pressme.db")
+    # 存储：唯一支持 PostgreSQL + pgvector（SQLite 已移除）
+    db_url: str = "postgresql+psycopg://pressme:pressme@localhost:5432/pressme"
 
     # 前端静态目录；空表示用包内默认（src/pressme/web/dist）
     web_dir: Path | None = None

@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT">
 </p>
 
-> 存储现状：骨架期为 SQLite（`PRESSME_DB_PATH`），目标形态是 PostgreSQL 16 + pgvector，迁移见 [docs/architecture.md §6](docs/architecture.md)。
+> 存储要求：**PostgreSQL 16 + pgvector**（SQLite 已移除）。本地起库 `make pg-up`（docker 直接拉起 `pgvector/pgvector:pg16`，不依赖 compose 插件），连接串见 `.env.example` 的 `PRESSME_DB_URL`。
 
 ## 为什么做这个项目
 
@@ -39,6 +39,7 @@
 ```bash
 git clone https://gitee.com/have-a-cup-of-java11/press-me.git
 cd press-me
+make pg-up     # 起 PostgreSQL 16 + pgvector（docker）
 make setup     # 建环境 + 灌 20 条示例题（无需 API Key，也不需要 Node）
 make web       # 构建前端工作台（需 Node 22+；跳过则首页显示构建提示页，不是 404）
 make serve     # http://localhost:8000

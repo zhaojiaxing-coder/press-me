@@ -1,9 +1,9 @@
 """数据模型（SQLAlchemy 2.0 声明式）。
 
 目标 schema 对齐 openspec/specs/question-bank/spec.md 的 Domain Model
-（Question / Profile / Session / Turn / SyncState）。已知差异：`tags` 存为逗号
-分隔串、`skills` / `projects` 存为 JSON 串、`embedding` 暂为 JSON 文本列而非
-pgvector——迁移计划见 docs/architecture.md §6。
+（Question / Profile / Session / Turn / SyncState）。存储为 PostgreSQL + pgvector，
+`embedding` 是原生 vector(1024) 列。已知差异：`tags` 仍存为逗号分隔串、
+`skills` / `projects` 存为 JSON 串（迁 ARRAY/JSONB 属后续优化）。
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -48,8 +49,8 @@ class Question(Base):
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     # 为 true 的题不参与检索与选题（如 HR 面语料），标记可逆、不删数据
     excluded: Mapped[bool] = mapped_column(default=False, index=True)
-    # 向量以 JSON 文本暂存；迁移到 pgvector 时改为 vector 列（见 architecture §6）
-    embedding: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 原生 pgvector 列：维度由 EmbeddingProvider 声明（默认 DashScope text-embedding-v3 = 1024）
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(1024), nullable=True)
     embedded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(
