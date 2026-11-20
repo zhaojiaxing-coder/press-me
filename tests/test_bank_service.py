@@ -125,12 +125,44 @@ def test_search_uses_vector_channel_when_query_vector_given(temp_db: None) -> No
     assert "vector" in outcome.hits[0].channels
 
 
-def test_search_stays_degraded_without_query_vector(temp_db: None) -> None:
-    """有嵌入但调用方没给查询向量时仍按 BM25 降级——避免静默丢弃向量能力。"""
+def test_search_embeds_query_when_provider_available(temp_db: None, monkeypatch) -> None:  # noqa: ANN001
+    """调用方不给查询向量时，用当前 provider 现场嵌入——向量通道默认就通。"""
     from datetime import datetime
 
+    from pressme import embedding
+    from pressme.config import settings
     from pressme.db import session_scope
     from pressme.models import Question
+
+    monkeypatch.setattr(settings, "embedding_provider", "mock")
+    embedding.reset_providers()
+
+    bank.import_path(JVM)
+    with session_scope() as session:
+        for question in session.query(Question):
+            question.embedding = UNIT
+            question.embedded_at = datetime.now()
+
+    outcome = bank.search("JVM", limit=5)
+
+    assert outcome.degraded is False
+    assert "vector" in outcome.hits[0].channels
+
+
+def test_search_degrades_with_reason_when_provider_unavailable(
+    temp_db: None, monkeypatch
+) -> None:  # noqa: ANN001
+    """provider 不可用（无 Key）时降级为纯 BM25，并把原因写进 notes。"""
+    from datetime import datetime
+
+    from pressme import embedding
+    from pressme.config import settings
+    from pressme.db import session_scope
+    from pressme.models import Question
+
+    monkeypatch.setattr(settings, "embedding_provider", "dashscope")
+    monkeypatch.setattr(settings, "dashscope_api_key", "")
+    embedding.reset_providers()
 
     bank.import_path(JVM)
     with session_scope() as session:
@@ -142,3 +174,4 @@ def test_search_stays_degraded_without_query_vector(temp_db: None) -> None:
 
     assert outcome.degraded is True
     assert outcome.hits[0].channels == ("bm25",)
+    assert any("查询嵌入失败" in note for note in outcome.notes)

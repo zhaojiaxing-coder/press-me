@@ -1,6 +1,7 @@
 """API 路由。
 
-已实现：/api/health、/api/bank/{import,stats,exclude}、/api/questions、/api/search。
+已实现：/api/health、/api/meta、/api/bank/{import,stats,exclude,embed}、
+/api/bank/jobs/{id}、/api/questions、/api/search。
 未实现：会话与报告（返回 501 并指向规格），不谎报功能。
 """
 
@@ -13,7 +14,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from pressme import bank, rubric
+from pressme import jobs as job_registry
 from pressme.config import settings
+from pressme.embedding import DimensionMismatchError, EmbeddingError
 from pressme.ingest.base import ImporterError
 from pressme.models import Question
 
@@ -119,6 +122,25 @@ class SearchModel(BaseModel):
     hits: list[HitModel]
 
 
+class EmbedRequest(BaseModel):
+    all: bool = False
+
+
+class EmbedAcceptedModel(BaseModel):
+    job_id: str
+    total: int
+
+
+class JobStatusModel(BaseModel):
+    job_id: str
+    kind: Literal["embed", "import_feishu"]
+    state: Literal["running", "done", "failed"]
+    processed: int
+    total: int
+    failed: list[FailedItemModel]
+    message: str | None = None
+
+
 def _to_model(question: Question) -> QuestionModel:
     return QuestionModel(
         id=question.id,
@@ -186,7 +208,7 @@ def import_corpus(payload: ImportRequest) -> ImportResultModel:
             ),
         )
     try:
-        report = bank.import_path(payload.target)
+        report = bank.import_path(payload.target, auto_embed=payload.auto_embed)
     except ImporterError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -195,8 +217,8 @@ def import_corpus(payload: ImportRequest) -> ImportResultModel:
         added=report.added,
         skipped=report.skipped,
         failed=[FailedItemModel(target=item.where, reason=item.reason) for item in report.failed],
-        # 自动嵌入未实现：不因一个可选字段拒绝整批导入，如实标注未执行
-        auto_embed="skipped" if payload.auto_embed else "not_requested",
+        # done / skipped / not_requested：嵌入不可用不改变入库结论，如实标注
+        auto_embed=report.auto_embed,
     )
 
 
@@ -241,6 +263,35 @@ def exclude_questions(payload: ExcludeRequest) -> AffectedModel:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return AffectedModel(affected=affected)
+
+
+@router.post("/bank/embed", response_model=EmbedAcceptedModel, status_code=202)
+def embed_questions(payload: EmbedRequest) -> EmbedAcceptedModel:
+    """异步嵌入：202 + job_id，进度经 `GET /api/bank/jobs/{job_id}` 轮询。
+
+    维度不符、供应商不可用在这里就报 400——不能让前端拿到 202 却永远等不到结果。
+    """
+    try:
+        job = bank.start_embed_job(all=payload.all)
+    except (DimensionMismatchError, EmbeddingError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return EmbedAcceptedModel(job_id=job.job_id, total=job.total)
+
+
+@router.get("/bank/jobs/{job_id}", response_model=JobStatusModel)
+def get_job(job_id: str) -> JobStatusModel:
+    job = job_registry.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"任务 {job_id} 不存在或已过期")
+    return JobStatusModel(
+        job_id=job.job_id,
+        kind=job.kind,
+        state=job.state,
+        processed=job.processed,
+        total=job.total,
+        failed=[FailedItemModel(target=where, reason=reason) for where, reason in job.failed],
+        message=job.message,
+    )
 
 
 @router.get("/search", response_model=SearchModel)

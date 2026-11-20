@@ -30,7 +30,7 @@
 
 系统 SHALL 使用单一 PostgreSQL 库存储全部导入的题目（本地开发由 Docker Compose 提供，连接串可配置）。所有导入通道 MUST 产出同一 schema 的记录，禁止各通道私有存储格式。
 
-**现状**：存储已是 **PostgreSQL 16 + pgvector 单栈**，`embedding` 为原生 `vector(1024)` 并建有 HNSW（`vector_cosine_ops`）索引；向量通道在调用方提供 `query_vector` 时启用，否则按规格降级为纯 BM25。EmbeddingProvider 尚未实现，是「谁来产出 query 向量」的唯一缺口。
+**现状**：存储已是 **PostgreSQL 16 + pgvector 单栈**，`embedding` 为原生 `vector(1024)` 并建有 HNSW（`vector_cosine_ops`）索引。**嵌入与两个触发入口均已实现**：`bank.embed_pending`（增量/全量，分批提交、单条失败不阻塞整批）、`POST /api/bank/embed`（202 + `GET /api/bank/jobs/{id}` 轮询）、导入后自动嵌入（受 `PRESSME_AUTO_EMBED` 控制）。`bank.search` 在调用方不给 `query_vector` 时用当前 `EmbeddingProvider` 现场嵌入查询词；库中无向量或嵌入失败才降级为纯 BM25 并在 `notes` 留痕。
 
 #### Scenario: 首次导入后题目可检索
 
@@ -147,7 +147,7 @@ URL 导入 SHALL 经 `POST /api/bank/import {channel: "url", target: <地址>}` 
 
 ### Requirement: 题目嵌入
 
-系统 SHALL 提供嵌入触发入口（经 HTTP，由题库页发起）：默认仅处理 `embedding` 为空的题目（增量嵌入），全量重嵌需显式勾选。触发为异步任务并回传进度；具体请求与响应形状随 embedding-provider 一并定稿（见 `docs/todo.md`）。三个导入通道成功入库新题后，MUST 自动对新题触发嵌入（自动嵌入可通过配置关闭，退化为仅手动触发）。
+系统 SHALL 提供嵌入触发入口（经 HTTP，由题库页发起）：默认仅处理 `embedding` 为空的题目（增量嵌入），全量重嵌需显式勾选。触发为异步任务并回传进度，形状见「HTTP 接口」：`POST /api/bank/embed {all?}` → `202 {job_id, total}`，进度经 `GET /api/bank/jobs/{job_id}` 轮询。配置性错误（维度不符、未知 provider）MUST 在 202 之前报 400；运行期失败（无 Key、鉴权、限流、网络）MUST 落进该任务的终态：全部条目失败时 `state=failed` 且 `message` 带首条原因，不得报 `done`。三个导入通道成功入库新题后，MUST 自动对新题触发嵌入（自动嵌入可通过配置关闭，退化为仅手动触发）。
 
 嵌入 MUST 通过 embedding-provider 规格定义的 `EmbeddingProvider` 协议完成。向量维度 MUST 与 pgvector 列宽一致（默认 DashScope `text-embedding-v3`，1024 维）；不一致时 MUST 报错并提示处理路径，禁止静默截断或填充。单条嵌入失败 MUST NOT 阻塞整批：记录失败原因，该题退化为仅 BM25 可召回。
 
@@ -203,7 +203,7 @@ JobStatus     = {job_id, kind: "embed"|"import_feishu",
 
 `SearchResult.degraded = true` 表示向量通道缺席（题目未嵌入或服务不可用），此时 `channels` 只含 `bm25`；`sources` 为同一 `content_hash` 合并后的来源列表。
 
-`ImportResult.auto_embed` 取值 `not_requested` / `skipped`：自动嵌入未实现时不得因该字段拒绝整批导入，MUST 照常入库并如实标注 `skipped`。
+`ImportResult.auto_embed` 取值 `done` / `partial` / `skipped` / `not_requested`：`done` = 新题全部嵌入成功；`partial` = 部分成功（失败条目同时出现在 `failed[]`）；`skipped` = 请求了但嵌入不可用（无 Key、维度不符、provider 不支持），此时 MUST 照常入库并如实标注，不得因此拒绝整批导入；`not_requested` = 未请求且配置关闭。
 
 长任务（飞书同步、嵌入）MUST 以 `202 + job_id` 同步返回、经 `GET /api/bank/jobs/{job_id}` 轮询进度；单文件的 `file` 通道与单页 `url` 通道 MUST 同步返回 `ImportResult`，不得无谓地引入轮询。
 

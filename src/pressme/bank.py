@@ -6,23 +6,33 @@ CLI 与 HTTP 都只调本模块，两端口径一致（规格「HTTP 接口」�
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
+from pressme import embedding as embedding_module
+from pressme import jobs
+from pressme.config import settings
 from pressme.db import session_scope
+from pressme.embedding import DimensionMismatchError, EmbeddingError, EmbeddingProvider
 from pressme.hashing import content_hash
 from pressme.ingest.base import ImporterError
 from pressme.ingest.local_file import LocalFileImporter
-from pressme.models import Question
+from pressme.jobs import Job
+from pressme.models import EMBEDDING_DIM, Question
 from pressme.retrieve import pgvector as vector_channel
 from pressme.retrieve.hybrid import Candidate, rank
 
 logger = logging.getLogger(__name__)
+
+# 单批嵌入条数：DashScope 单次上限 10 条，这里按 10 对齐，避免实现层再切一遍
+EMBED_BATCH = 10
 
 
 @dataclass(frozen=True)
@@ -48,6 +58,14 @@ class ImportReport:
     failed: tuple[FailedItem, ...] = field(default_factory=tuple)
     files: tuple[FileImport, ...] = field(default_factory=tuple)
     topic: str | None = None
+    auto_embed: str = "not_requested"
+
+
+@dataclass(frozen=True)
+class EmbedReport:
+    total: int
+    embedded: int
+    failed: tuple[FailedItem, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -124,12 +142,20 @@ def _import_one(path: Path) -> FileImport:
     )
 
 
-def import_path(target: str | Path) -> ImportReport:
+def import_path(target: str | Path, *, auto_embed: bool | None = None) -> ImportReport:
     """导入单文件或整个目录（md/xml）。
 
     文件级失败语义：单文件请求直接抛 ImporterError（HTTP 400）；
     目录批量时该文件记为失败，其余文件继续（各文件独立事务）。
+
+    `auto_embed` 缺省跟随 `PRESSME_AUTO_EMBED`：新题入库后同步嵌入（规格
+    「自动嵌入」）。嵌入不可用时仍照常入库，只把 `auto_embed` 标为 `skipped`。
     """
+    report = _import_target(target)
+    return _with_auto_embed(report, auto_embed)
+
+
+def _import_target(target: str | Path) -> ImportReport:
     path = Path(target).expanduser()
 
     if path.is_file():
@@ -175,6 +201,30 @@ def import_path(target: str | Path) -> ImportReport:
         failed=tuple(failure for item in results for failure in item.failed),
         files=tuple(results),
     )
+
+
+def _with_auto_embed(report: ImportReport, requested: bool | None) -> ImportReport:
+    """导入后自动嵌入。嵌入不可用不改变入库结论，只如实标注 `auto_embed`。"""
+    wants = settings.auto_embed if requested is None else requested
+    if not wants:
+        return replace(report, auto_embed="not_requested")
+    try:
+        outcome = embed_pending()
+    except EmbeddingError as exc:
+        # 不因嵌入失败拒绝整批导入（规格：auto_embed 为可选字段）
+        logger.warning("自动嵌入跳过：%s", exc)
+        return replace(report, auto_embed="skipped")
+
+    if not outcome.failed:
+        status = "done"
+    elif outcome.embedded:
+        status = "partial"
+    else:
+        status = "skipped"
+        logger.warning("自动嵌入全部失败，共 %d 条（首个原因：%s）", len(outcome.failed),
+                       outcome.failed[0].reason)
+    logger.info("自动嵌入：%s，成功 %s/%s", status, outcome.embedded, outcome.total)
+    return replace(report, auto_embed=status)
 
 
 def stats() -> BankStats:
@@ -246,6 +296,137 @@ def get_question(question_id: int) -> Question | None:
         return session.get(Question, question_id)
 
 
+# ---------- 嵌入 ----------
+
+
+def _embed_text(question: Question) -> str:
+    """嵌入文本与 BM25 候选文本同源：两个通道看的是同一段内容，分数才可比。"""
+    return "\n".join(
+        part for part in (question.title, question.body, question.answer, question.tags) if part
+    )
+
+
+def resolve_provider(provider: EmbeddingProvider | None = None) -> EmbeddingProvider:
+    """取供应商并校验维度与列宽一致。不一致时报错并给两条处理路径，不静默截断。"""
+    resolved = provider or embedding_module.get_provider()
+    if resolved.dimension != EMBEDDING_DIM:
+        raise DimensionMismatchError(
+            f"{resolved.name} 声明 {resolved.dimension} 维，pgvector 列宽为 {EMBEDDING_DIM} 维。"
+            f"两条处理路径：① 换用 {EMBEDDING_DIM} 维模型（默认 text-embedding-v3）；"
+            f"② 迁移列宽后全量重嵌：ALTER TABLE questions ALTER COLUMN embedding "
+            f'TYPE vector({resolved.dimension})，再 POST /api/bank/embed {{"all": true}}。'
+            "库中已有向量未被改动。"
+        )
+    return resolved
+
+
+# (已处理条数, 本条失败信息或 None)
+ProgressHook = Callable[[int, FailedItem | None], None]
+
+
+def embed_pending(
+    *,
+    all: bool = False,
+    provider: EmbeddingProvider | None = None,
+    on_progress: ProgressHook | None = None,
+) -> EmbedReport:
+    """增量嵌入（默认只处理 `embedding IS NULL`）；`all=True` 为全量重嵌。
+
+    分批提交：中途中断时已完成的题保留，重跑从缺口继续（幂等）。
+    单条失败不阻塞整批，失败条目计入 `failed[]`，该题退化为仅 BM25 可召回。
+    """
+    resolved = resolve_provider(provider)
+
+    with session_scope() as session:
+        query = session.query(Question)
+        if not all:
+            query = query.filter(Question.embedding.is_(None))
+        rows = query.order_by(Question.id).all()
+
+        done = 0
+        embedded = 0
+        failures: list[FailedItem] = []
+
+        for start in range(0, len(rows), EMBED_BATCH):
+            batch = rows[start : start + EMBED_BATCH]
+            result = embedding_module.embed_with_retry(
+                resolved, [_embed_text(row) for row in batch]
+            )
+            if result.error is not None:
+                logger.warning("嵌入批次降级为逐条重试：%s", result.error)
+
+            for index, (row, vector) in enumerate(
+                zip(batch, result.vectors, strict=True)
+            ):
+                done += 1
+                if vector is None:
+                    failure = FailedItem(
+                        where=f"#{row.id} {row.title}", reason=result.reason_of(index)
+                    )
+                    failures.append(failure)
+                    if on_progress:
+                        on_progress(done, failure)
+                    continue
+                row.embedding = vector
+                row.embedded_at = datetime.now()
+                embedded += 1
+                if on_progress:
+                    on_progress(done, None)
+            session.commit()  # 分批落库：中断不回滚已完成部分
+
+    return EmbedReport(total=len(rows), embedded=embedded, failed=tuple(failures))
+
+
+def run_embed_job(job: Job, *, all: bool, provider: EmbeddingProvider) -> None:
+    """`POST /api/bank/embed` 的后台执行体：进度写 Job，异常落 `failed` + message。"""
+
+    def on_progress(processed: int, failure: FailedItem | None) -> None:
+        jobs.update(
+            job,
+            processed=processed,
+            failed=(failure.where, failure.reason) if failure else None,
+        )
+
+    try:
+        report = embed_pending(all=all, provider=provider, on_progress=on_progress)
+    except EmbeddingError as exc:
+        logger.warning("嵌入任务失败：%s", exc)
+        jobs.finish(job, error=str(exc))
+    except Exception as exc:  # noqa: BLE001 - 后台线程兜底，异常必须落进 JobStatus
+        logger.exception("嵌入任务出现未预期错误")
+        jobs.finish(job, error=f"未预期错误：{exc}")
+    else:
+        if report.failed and not report.embedded:
+            # 一条都没成 = 任务失败（无 Key、鉴权失败）：不能报 done，否则前端会显示「已完成」
+            first = report.failed[0]
+            jobs.finish(
+                job,
+                error=f"全部 {len(report.failed)} 条嵌入失败（{first.where}）：{first.reason}",
+            )
+            return
+        jobs.finish(job)
+        logger.info("嵌入任务完成：%s/%s", report.embedded, report.total)
+
+
+def start_embed_job(*, all: bool = False, provider: EmbeddingProvider | None = None) -> Job:
+    """建任务并投递后台执行。
+
+    维度不符、供应商不可用在这里同步抛错（HTTP 400），不进后台——
+    否则前端拿到 202 却永远等不到结果。
+    """
+    resolved = resolve_provider(provider)
+
+    with session_scope() as session:
+        query = session.query(func.count(Question.id))
+        if not all:
+            query = query.filter(Question.embedding.is_(None))
+        total = int(query.scalar() or 0)
+
+    job = jobs.create("embed", total)
+    jobs.submit(run_embed_job, job, all=all, provider=resolved)
+    return job
+
+
 def search(
     query: str,
     *,
@@ -255,9 +436,12 @@ def search(
 ) -> SearchOutcome:
     """混合检索入口：BM25 + 向量 + RRF + content_hash 去重。
 
-    `query_vector` 由调用方（将来的引擎/画像信号）提供；未提供或库中无向量时
-    按规格降级为纯 BM25，并在日志与 notes 双留痕。
+    `query_vector` 未显式给出时，用当前 EmbeddingProvider 现场嵌入查询词；
+    库中尚无任何向量时不发多余的 API 调用，直接走纯 BM25。
+    嵌入失败按规格降级（日志 + notes 双留痕），不向调用方抛错。
     """
+    notes: list[str] = []
+
     with session_scope() as session:
         filters: list[ColumnElement[bool]] = [Question.excluded.is_(False)]
         if topic:
@@ -278,6 +462,10 @@ def search(
         by_id = {row.id: row for row in rows}
 
         vector_scores: dict[int, float] | None = None
+        if query_vector is None:
+            query_vector, note = _embed_query(session, query)
+            if note:
+                notes.append(note)
         if query_vector is not None:
             # 走 pgvector：SQL 侧用 <=> 排序，不在 Python 里全表算余弦
             found = vector_channel.score(session, query_vector, limit=50, topic=topic)
@@ -303,20 +491,48 @@ def search(
             "检索降级为纯 BM25：%s（候选 %d 条）", result.degraded_reason, len(candidates)
         )
 
-    return SearchOutcome(hits=hits, degraded=result.degraded, notes=result.notes)
+    return SearchOutcome(
+        hits=hits, degraded=result.degraded, notes=tuple(notes) + result.notes
+    )
+
+
+def _embed_query(session: Session, query: str) -> tuple[list[float] | None, str | None]:
+    """查询词 → 向量。返回 (向量, 降级原因)。库中无向量时不调 API。"""
+    has_vectors = (
+        session.query(func.count(Question.id)).filter(Question.embedding.isnot(None)).scalar()
+        or 0
+    )
+    if not has_vectors:
+        return None, "题库尚无向量（先执行 POST /api/bank/embed），仅 BM25"
+
+    try:
+        provider = resolve_provider()
+        result = embedding_module.embed_with_retry(provider, [query], per_item=False)
+    except EmbeddingError as exc:
+        return None, f"查询嵌入失败，仅 BM25：{exc}"
+
+    vector = result.vectors[0]
+    if vector is None:  # pragma: no cover - per_item=False 时以异常表达失败
+        return None, "查询嵌入无结果，仅 BM25"
+    return vector, None
 
 
 __all__ = [
     "BankStats",
+    "EmbedReport",
     "FailedItem",
     "FileImport",
     "ImportReport",
     "SearchHit",
     "SearchOutcome",
+    "embed_pending",
     "get_question",
     "import_path",
     "list_questions",
+    "resolve_provider",
+    "run_embed_job",
     "search",
     "set_excluded",
+    "start_embed_job",
     "stats",
 ]

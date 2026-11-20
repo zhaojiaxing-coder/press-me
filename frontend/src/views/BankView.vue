@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 import { ApiError, api } from '../api/client'
 import { useResource } from '../composables/useResource'
 import EmptyState from '../components/EmptyState.vue'
-import type { BankStats, ImportResult, QuestionView } from '../api/types'
+import type { BankStats, EmbedAccepted, ImportResult, JobStatus, QuestionView } from '../api/types'
 
 const { data: stats, error: statsError, refresh: refreshStats } = useResource<BankStats>(() =>
   api<BankStats>('/bank/stats'),
@@ -62,7 +62,6 @@ const batchSource = ref('')
 const batchBusy = ref(false)
 const batchError = ref<string | null>(null)
 const batchNotice = ref<string | null>(null)
-
 async function runBatch(excluded: boolean): Promise<void> {
   const source = batchSource.value.trim()
   if (!source || batchBusy.value) return
@@ -81,6 +80,60 @@ async function runBatch(excluded: boolean): Promise<void> {
     batchError.value = err instanceof ApiError ? err.message : String(err)
   } finally {
     batchBusy.value = false
+  }
+}
+
+// ---------- 嵌入：202 + 轮询 ----------
+
+const embedBusy = ref(false)
+const embedError = ref<string | null>(null)
+const embedNotice = ref<string | null>(null)
+const embedProgress = ref<{ processed: number; total: number } | null>(null)
+
+const missing = computed(() => {
+  if (!stats.value) return 0
+  return Math.max(0, stats.value.total - stats.value.embedded)
+})
+
+async function pollJob(jobId: string): Promise<JobStatus> {
+  // 前端只轮询、不自造进度口径：state 由后端给（running / done / failed）
+  for (let attempt = 0; attempt < 1800; attempt += 1) {
+    const job = await api<JobStatus>(`/bank/jobs/${jobId}`)
+    embedProgress.value = { processed: job.processed, total: job.total }
+    if (job.state !== 'running') return job
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  }
+  throw new Error('任务轮询超时：请刷新页面查看统计')
+}
+
+async function runEmbed(all: boolean): Promise<void> {
+  if (embedBusy.value) return
+
+  embedBusy.value = true
+  embedError.value = null
+  embedNotice.value = null
+  embedProgress.value = null
+  try {
+    const accepted = await api<EmbedAccepted>('/bank/embed', {
+      method: 'POST',
+      body: JSON.stringify({ all }),
+    })
+    embedProgress.value = { processed: 0, total: accepted.total }
+
+    const job = await pollJob(accepted.job_id)
+    if (job.state === 'failed') {
+      embedError.value = job.message ?? '嵌入任务失败'
+    } else {
+      embedNotice.value =
+        `完成：共 ${job.total} 条，失败 ${job.failed.length} 条` +
+        (job.failed.length ? `（首条：${job.failed[0].target} — ${job.failed[0].reason}）` : '')
+    }
+    await Promise.all([refreshStats(), refreshList()])
+  } catch (err) {
+    embedError.value = err instanceof ApiError ? err.message : String(err)
+  } finally {
+    embedBusy.value = false
+    embedProgress.value = null
   }
 }
 
@@ -176,6 +229,30 @@ onMounted(() => {
       </p>
       <div v-if="batchError" class="notice error" style="margin-top: 10px">{{ batchError }}</div>
       <div v-if="batchNotice" class="notice info" style="margin-top: 10px">{{ batchNotice }}</div>
+    </div>
+
+    <div class="card" style="margin-top: 14px">
+      <div class="card-title">向量嵌入</div>
+      <div class="row">
+        <span class="muted" style="font-size: 13px">
+          已嵌入 {{ stats?.embedded ?? '—' }} / {{ stats?.total ?? '—' }}
+          <template v-if="missing">，待补 {{ missing }}</template>
+        </span>
+        <button class="btn primary" :disabled="embedBusy || missing === 0" @click="runEmbed(false)">
+          {{ embedBusy ? '嵌入中…' : '补嵌未嵌入' }}
+        </button>
+        <button class="btn ghost" :disabled="embedBusy || (stats?.total ?? 0) === 0" @click="runEmbed(true)">
+          全量重嵌
+        </button>
+      </div>
+      <p class="muted" style="margin-top: 10px; font-size: 12px">
+        异步任务（202 + 轮询）：单条失败不阻塞整批，失败条目逐条回报；矢量维度不符会直接报错、不动已有向量。
+      </p>
+      <div v-if="embedProgress" class="notice info" style="margin-top: 10px">
+        进度 {{ embedProgress.processed }} / {{ embedProgress.total }}
+      </div>
+      <div v-if="embedError" class="notice error" style="margin-top: 10px">{{ embedError }}</div>
+      <div v-if="embedNotice" class="notice info" style="margin-top: 10px">{{ embedNotice }}</div>
     </div>
 
     <div v-if="listError" class="notice error" style="margin-top: 14px">{{ listError }}</div>

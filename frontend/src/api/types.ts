@@ -97,6 +97,25 @@ export interface ImportResult {
   added: number
   skipped: number
   failed: { target: string; reason: string }[]
+  /** done / partial / skipped / not_requested：嵌入不可用不改变入库结论 */
+  auto_embed?: 'done' | 'partial' | 'skipped' | 'not_requested'
+}
+
+/** 异步嵌入提交后的凭据（POST /api/bank/embed → 202）。 */
+export interface EmbedAccepted {
+  job_id: string
+  total: number
+}
+
+/** 长任务进度（GET /api/bank/jobs/{id}，嵌入与飞书同步共用）。 */
+export interface JobStatus {
+  job_id: string
+  kind: 'embed' | 'import_feishu'
+  state: 'running' | 'done' | 'failed'
+  processed: number
+  total: number
+  failed: { target: string; reason: string }[]
+  message?: string | null
 }
 
 export interface ProjectItem {

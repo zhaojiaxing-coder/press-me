@@ -20,6 +20,11 @@ class Base(DeclarativeBase):
     pass
 
 
+# pgvector 列宽的唯一来源：EmbeddingProvider 声明的维度必须等于它，
+# 不一致时按 embedding-provider 规格报错，禁止静默截断或填充。
+EMBEDDING_DIM = 1024
+
+
 class Difficulty(StrEnum):
     EASY = "easy"
     MEDIUM = "medium"
@@ -50,7 +55,9 @@ class Question(Base):
     # 为 true 的题不参与检索与选题（如 HR 面语料），标记可逆、不删数据
     excluded: Mapped[bool] = mapped_column(default=False, index=True)
     # 原生 pgvector 列：维度由 EmbeddingProvider 声明（默认 DashScope text-embedding-v3 = 1024）
-    embedding: Mapped[list[float] | None] = mapped_column(Vector(1024), nullable=True)
+    embedding: Mapped[list[float] | None] = mapped_column(
+        Vector(EMBEDDING_DIM), nullable=True
+    )
     embedded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(

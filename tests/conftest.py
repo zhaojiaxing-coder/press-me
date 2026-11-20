@@ -60,6 +60,26 @@ def fake_llm() -> FakeLLM:
     return FakeLLM()
 
 
+@pytest.fixture(autouse=True)
+def hermetic_embedding(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """默认锁死嵌入：不读 .env 的 Key、不自动嵌入、不发任何网络请求。
+
+    规格「CI 离线全绿」：无 API Key 时全部嵌入用例经 mock 运行。需要嵌入的用例
+    自己 monkeypatch 成 `mock` 并 `reset_providers()`。
+    """
+    from pressme import embedding
+    from pressme.config import settings
+
+    monkeypatch.setattr(settings, "embedding_provider", "dashscope")
+    monkeypatch.setattr(settings, "dashscope_api_key", "")
+    monkeypatch.setattr(settings, "auto_embed", False)
+    embedding.reset_providers()
+    try:
+        yield
+    finally:
+        embedding.reset_providers()
+
+
 def _ensure_database(url_str: str) -> None:
     """测试库不存在就建（连到 postgres 维护库执行 CREATE DATABASE）。"""
     url = make_url(url_str)
