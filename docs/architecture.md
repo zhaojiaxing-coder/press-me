@@ -83,7 +83,7 @@ POST /sessions/{id}/answer
 
 ## 4. 扩展点与新增路径
 
-按 `openspec/project.md` 扩展点表的落地结构。**以下为目标结构**（域优先能力包；当前骨架 → 目标的迁移分期 P1–P3 见 `openspec/changes/restructure-domain-packages/`）：协议与注册表已就位（`llm/base`、`ingest/base`、`engine/strategies/base`、`engine/types/base`、`engine/report/base`），模块位置按变更清单迁移；存储暂为 SQLite，迁移见 §6。
+按 `openspec/project.md` 扩展点表的落地结构。**以下为目标结构**（域优先能力包；当前骨架 → 目标的迁移分期 P1–P3 见 `openspec/changes/restructure-domain-packages/`）：协议与注册表已就位（`llm/base`、`ingest/base`、`engine/strategies/base`、`engine/types/base`、`engine/report/base`），模块位置按变更清单迁移；存储为 PostgreSQL 16 + pgvector 单栈，现状见 §6。
 
 ```
 src/pressme/
@@ -108,7 +108,7 @@ src/pressme/
 │   ├── jobs.py            #   长任务（202 + 进度查询）
 │   ├── models.py          #   Question / SyncState
 │   ├── ingest/            #   扩展点 #2：base / local_file / feishu_doc / web_url
-│   └── retrieve/          #   bm25 / vector / hybrid（bank 内部实现）
+│   └── retrieve/          #   bm25 / pgvector / hybrid（bank 内部实现）
 ├── engine/                # 能力：interview-engine
 │   ├── router.py          #   /api/sessions/*
 │   ├── schemas.py         #   SessionView / TurnView / SSE 载荷
@@ -171,7 +171,7 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 
 > 文档层与产品层待办（不在本清单重复）见 [docs/todo.md](todo.md)。
 >
-> 题库剩余差距：飞书增量同步与外部 URL 导入；向量通道已实现（`retrieve/vector.py` 进程内余弦 + RRF 融合），但缺 EmbeddingProvider 产出 query 向量；嵌入触发入口契约已定稿（202 + `GET /api/bank/jobs/{id}`）；PostgreSQL/pgvector 迁移。
+> 题库剩余差距：飞书增量同步与外部 URL 导入；向量通道已实现（`retrieve/pgvector.py`，`<=>` + HNSW 索引 + RRF 融合，1 万条实测 0.5ms），但缺 EmbeddingProvider 产出 query 向量；嵌入触发入口契约已定稿（202 + `GET /api/bank/jobs/{id}`）。
 
 ## 6. 部署形态与实现状态
 
@@ -181,7 +181,7 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 
 - ~~存储为 SQLite~~ 已切换为 **PostgreSQL 16 + pgvector 单栈**（SQLite 路径删除）：`config.db_url` 唯一入口，`embedding` 是原生 `vector(1024)`，检索走 `<=>`；`init_db()` 建 `vector` 扩展与 HNSW 索引（`vector_cosine_ops`）；
 - 结构变更不做数据迁移：旧库一律视为脏数据，`make reset-db` 重建；`init_db()` 启动时校验关键列并给出该指示；
-- `docker-compose.yml` 现为单服务、`Dockerfile` 用 `PRESSME_DB_PATH`，均为骨架期产物；需补 pgvector 服务并改连接串；
+- ~~`docker-compose.yml` 为单服务、`Dockerfile` 用 `PRESSME_DB_PATH`~~ 已收口：compose 为 `pgvector/pgvector:pg16` + API 两服务（`depends_on: service_healthy`，端口均绑 `127.0.0.1`），`Dockerfile` 多阶段构建前端、启动时幂等 seed；本机无 compose 插件，`make pg-up` 直接用 `docker run/start` + `pg_isready` 等就绪，不依赖插件；
 - ~~CLI 命令树~~ 已收缩为单一职责：只保留 `pressme import <文件|目录>`（文件系统批量，前端做不到）与 `version`；统计/检索/排除/面试/报告一律走 HTTP 与工作台，不再维护第二套入口；
 - ~~`max_turns` 更名 `max_questions`、`InterviewScore` 四固定列改 JSON~~ 已收口：配置字段与模型均跟随 `config/rubric.yaml`（扩展点 #5 的「改配置零代码」由此成立）。
 - ~~前端骨架页未挂载、`GET /` 404~~ 已收口：`frontend/`（Vue 3 + TS）构建产物由 FastAPI 挂载，未构建时 `/` 返回提示页，深链回落与 `/api` 优先级均有回归用例；骨架页已删除。
