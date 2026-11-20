@@ -57,14 +57,14 @@ cp .env.example .env
 make web-dev
 ```
 
-导入你自己的语料（**目标命令，实现后生效**；真实语料只落本地库，不进仓库）：
+导入你自己的语料（**当前可用**；真实语料只落本地库，不进仓库）：
 
 ```bash
-pressme import file ~/agent-interview/JVM面试必会-21题.md
-pressme sync feishu --folder <你的飞书文件夹 token>
-pressme profile import ~/Downloads/简历.pdf
-pressme interview start
+pressme import ~/agent-interview/            # 目录递归，md/xml 一起导入
+pressme import ~/agent-interview/JVM必会.md   # 也可以只导一个文件
 ```
+
+其余操作都在工作台里做（`make serve` 后打开首页）：题库统计与排除、检索、画像导入、面试与报告。CLI 只负责文件系统批量，不作为第二套界面。
 
 ## 文档
 

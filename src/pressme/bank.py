@@ -14,6 +14,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from pressme.db import session_scope
 from pressme.hashing import content_hash
+from pressme.ingest.base import ImporterError
 from pressme.ingest.local_file import LocalFileImporter
 from pressme.models import Question
 from pressme.retrieve.hybrid import Candidate, rank
@@ -26,11 +27,20 @@ class FailedItem:
 
 
 @dataclass(frozen=True)
+class FileImport:
+    path: str
+    added: int
+    skipped: int
+    failed: tuple[FailedItem, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
 class ImportReport:
     channel: str
     added: int
     skipped: int
     failed: tuple[FailedItem, ...] = field(default_factory=tuple)
+    files: tuple[FileImport, ...] = field(default_factory=tuple)
     topic: str | None = None
 
 
@@ -57,11 +67,13 @@ class SearchOutcome:
     notes: tuple[str, ...] = field(default_factory=tuple)
 
 
-def import_file(path: str | Path) -> ImportReport:
-    """导入 md/xml。文件级失败抛 ImporterError（不写库）；条目级失败逐条返回。"""
-    file_path = Path(path)
-    outcome = LocalFileImporter().parse(file_path)
-    source = f"local:{file_path.stem}"
+SUPPORTED_SUFFIXES = frozenset({".md", ".markdown", ".xml"})
+
+
+def _import_one(path: Path) -> FileImport:
+    """单个文件：解析 → 按 (content_hash, source) 幂等入库。文件级失败抛 ImporterError。"""
+    outcome = LocalFileImporter().parse(path)
+    source = f"local:{path.stem}"
 
     added = skipped = 0
     with session_scope() as session:
@@ -91,13 +103,64 @@ def import_file(path: str | Path) -> ImportReport:
             session.flush()
             added += 1
 
-    failed = tuple(FailedItem(where=item.where, reason=item.reason) for item in outcome.failures)
-    return ImportReport(
-        channel="file",
+    return FileImport(
+        path=str(path),
         added=added,
         skipped=skipped,
-        failed=failed,
-        topic=outcome.topic,
+        failed=tuple(FailedItem(where=item.where, reason=item.reason) for item in outcome.failures),
+    )
+
+
+def import_path(target: str | Path) -> ImportReport:
+    """导入单文件或整个目录（md/xml）。
+
+    文件级失败语义：单文件请求直接抛 ImporterError（HTTP 400）；
+    目录批量时该文件记为失败，其余文件继续（各文件独立事务）。
+    """
+    path = Path(target).expanduser()
+
+    if path.is_file():
+        result = _import_one(path)
+        return ImportReport(
+            channel="file",
+            added=result.added,
+            skipped=result.skipped,
+            failed=result.failed,
+            files=(result,),
+            topic=LocalFileImporter().parse(path).topic,
+        )
+
+    if not path.is_dir():
+        raise ImporterError(f"路径不存在：{path}")
+
+    candidates = sorted(
+        item
+        for item in path.rglob("*")
+        if item.is_file() and item.suffix.lower() in SUPPORTED_SUFFIXES
+    )
+    if not candidates:
+        raise ImporterError(f"目录下没有可导入的 md/xml：{path}")
+
+    results: list[FileImport] = []
+    for item in candidates:
+        try:
+            results.append(_import_one(item))
+        except ImporterError as exc:
+            results.append(
+                FileImport(
+                    path=str(item),
+                    added=0,
+                    skipped=0,
+                    failed=(FailedItem(where=str(item), reason=str(exc)),),
+                )
+            )
+
+    return ImportReport(
+        channel="file",
+        added=sum(item.added for item in results),
+        skipped=sum(item.skipped for item in results),
+        failed=tuple(failure for item in results for failure in item.failed),
+        files=tuple(results),
     )
 
 
@@ -211,11 +274,12 @@ def search(query: str, *, topic: str | None = None, limit: int = 20) -> SearchOu
 __all__ = [
     "BankStats",
     "FailedItem",
+    "FileImport",
     "ImportReport",
     "SearchHit",
     "SearchOutcome",
     "get_question",
-    "import_file",
+    "import_path",
     "list_questions",
     "search",
     "set_excluded",

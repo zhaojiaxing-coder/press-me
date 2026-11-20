@@ -42,7 +42,7 @@
 
 ### Requirement: 本地文件导入
 
-`pressme import file <路径>` SHALL 支持导入 `.md` 与 `.xml` 两种格式的题库文件（对应作者现有的 md/xml 双格式语料）。导入器 MUST 按文件内既有结构切分题目：md 按「标题层级 + 问题句式」识别题边界，xml 按既有题库标签切分。专题名声明约定：YAML front matter 的 `topic` 字段优先，其次文件首个一级标题，均无时取文件名（去扩展名）。失败分两层：**文件级失败**（文件不可读、格式非法、切分不出任何题目）SHALL 中断该文件导入并报告，不写任何数据；**条目级失败**（文件可解析但个别题目切分/校验失败）不中断整批，已成功条目保持入库，失败条目逐条报告原因（见「HTTP 接口」的 `failed[]`）。
+`pressme import <路径>` SHALL 支持导入单个文件或整个目录（目录递归，仅取 `.md` / `.xml`），对应作者现有的 md/xml 双格式语料。CLI 只承担文件系统批量入口，其余能力一律经 HTTP。导入器 MUST 按文件内既有结构切分题目：md 按「标题层级 + 问题句式」识别题边界，xml 按既有题库标签切分。专题名声明约定：YAML front matter 的 `topic` 字段优先，其次文件首个一级标题，均无时取文件名（去扩展名）。失败分两层：**文件级失败**（文件不可读、格式非法、切分不出任何题目）SHALL 中断该文件导入并报告，不写任何数据；**条目级失败**（文件可解析但个别题目切分/校验失败）不中断整批，已成功条目保持入库，失败条目逐条报告原因（见「HTTP 接口」的 `failed[]`）。
 
 #### Scenario: 导入 md 题库
 
@@ -89,11 +89,11 @@
 
 ### Requirement: 题目排除标记
 
-系统 SHALL 支持把已入库题目标记为排除（`excluded = true`）：`pressme bank exclude <question_id>` 与 `pressme bank include <question_id>`，并 SHALL 支持按来源批量操作（`--source <source 标识>`，覆盖整篇文档）。排除标记用于「同步全量语料但部分内容不参与出题」的场景（如飞书文件夹中的 HR/行为面文档，见 project.md 范围边界）。检索接口与出题策略 MUST 过滤 `excluded = true` 的题目；排除 MUST 可逆，不删除数据。
+系统 SHALL 支持把已入库题目标记为排除（`excluded = true`）：单条经 `PATCH /api/questions/{id}`（界面为开关），批量经 `POST /api/bank/exclude` 的 `source` 字段（覆盖整篇文档）。排除标记用于「同步全量语料但部分内容不参与出题」的场景（如飞书文件夹中的 HR/行为面文档，见 project.md 范围边界）。检索接口与出题策略 MUST 过滤 `excluded = true` 的题目；排除 MUST 可逆，不删除数据。
 
 #### Scenario: 排除整篇 HR 面文档
 
-- **WHEN** 飞书同步拉取了含 HR 面问题的文档，用户以 `--source feishu:<doc_token>` 批量排除
+- **WHEN** 飞书同步拉取了含 HR 面问题的文档，用户以 `source = feishu:<doc_token>` 批量排除
 - **THEN** 后续检索与面试选题不再召回这些题，题库数据本身保留
 
 #### Scenario: 恢复被排除的题
@@ -133,7 +133,7 @@
 
 ### Requirement: 题目嵌入
 
-系统 SHALL 提供 `pressme embed` 命令对语料生成向量嵌入：默认仅处理 `embedding` 为空的题目（增量嵌入），`--all` 强制全量重嵌。三个导入通道成功入库新题后，MUST 自动对新题触发嵌入（自动嵌入可通过配置关闭，退化为仅手动命令）。
+系统 SHALL 提供嵌入触发入口（经 HTTP，由题库页发起）：默认仅处理 `embedding` 为空的题目（增量嵌入），全量重嵌需显式勾选。触发为异步任务并回传进度；具体请求与响应形状随 embedding-provider 一并定稿（见 `docs/todo.md`）。三个导入通道成功入库新题后，MUST 自动对新题触发嵌入（自动嵌入可通过配置关闭，退化为仅手动命令）。
 
 嵌入 MUST 通过 embedding-provider 规格定义的 `EmbeddingProvider` 协议完成。向量维度 MUST 与 pgvector 列宽一致（默认 DashScope `text-embedding-v3`，1024 维）；不一致时 MUST 报错并提示处理路径，禁止静默截断或填充。单条嵌入失败 MUST NOT 阻塞整批：记录失败原因，该题退化为仅 BM25 可召回。
 
@@ -163,7 +163,7 @@
 
 ## HTTP 接口
 
-CLI 与 HTTP 语义 MUST 等价：`pressme import file <p>` ≡ `POST /api/bank/import {channel: "file", target: p}`。
+CLI 只保留文件系统批量导入：`pressme import <文件|目录>` ≡ `POST /api/bank/import {channel: "file", target}`；其余能力只提供 HTTP，不再并行维护 CLI。
 
 | 方法 | 路径 | 请求体 | 响应 |
 |---|---|---|---|

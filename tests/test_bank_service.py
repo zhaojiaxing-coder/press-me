@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
 
 from pressme import bank
+from pressme.ingest.base import ImporterError
 
 FIXTURES = Path(__file__).parent / "fixtures"
 JVM = FIXTURES / "jvm.md"
@@ -14,16 +17,16 @@ REDIS = FIXTURES / "redis.xml"
 
 
 def test_import_is_idempotent_by_content_hash(temp_db: None) -> None:
-    first = bank.import_file(JVM)
+    first = bank.import_path(JVM)
     assert (first.added, first.skipped) == (3, 0)
     assert first.topic == "JVM"
 
-    second = bank.import_file(JVM)
+    second = bank.import_path(JVM)
     assert (second.added, second.skipped) == (0, 3)
 
 
 def test_item_level_failure_keeps_successes(temp_db: None) -> None:
-    report = bank.import_file(REDIS)
+    report = bank.import_path(REDIS)
 
     assert report.added == 2
     assert len(report.failed) == 1
@@ -32,8 +35,8 @@ def test_item_level_failure_keeps_successes(temp_db: None) -> None:
 
 
 def test_stats_group_by_topic(temp_db: None) -> None:
-    bank.import_file(JVM)
-    bank.import_file(REDIS)
+    bank.import_path(JVM)
+    bank.import_path(REDIS)
     data = bank.stats()
 
     assert data.total == 5
@@ -43,7 +46,7 @@ def test_stats_group_by_topic(temp_db: None) -> None:
 
 
 def test_exclude_by_source_removes_from_search_and_include_restores(temp_db: None) -> None:
-    bank.import_file(JVM)
+    bank.import_path(JVM)
     assert bank.search("JVM 运行时数据区").hits
 
     assert bank.set_excluded(source="local:jvm", excluded=True) == 3
@@ -59,7 +62,7 @@ def test_exclude_requires_a_selector(temp_db: None) -> None:
 
 
 def test_search_degrades_to_bm25_without_embeddings(temp_db: None) -> None:
-    bank.import_file(JVM)
+    bank.import_path(JVM)
     outcome = bank.search("GC 可达性")
 
     assert outcome.degraded is True
@@ -69,9 +72,31 @@ def test_search_degrades_to_bm25_without_embeddings(temp_db: None) -> None:
 
 
 def test_list_questions_can_include_or_hide_excluded(temp_db: None) -> None:
-    bank.import_file(JVM)
+    bank.import_path(JVM)
     target = bank.list_questions(limit=1)[0]
     bank.set_excluded(ids=[target.id], excluded=True)
 
     assert len(bank.list_questions()) == 3
     assert len(bank.list_questions(include_excluded=False)) == 2
+
+
+def test_import_directory_recurses_and_survives_file_level_failure(temp_db: None) -> None:
+    """目录批量：坏文件只记失败，不影响其余文件（各文件独立事务）。"""
+    with tempfile.TemporaryDirectory() as raw:
+        root = Path(raw)
+        (root / "nested").mkdir()
+        shutil.copy(JVM, root / "jvm.md")
+        (root / "nested" / "broken.md").write_text("没有标题的正文\n", encoding="utf-8")
+
+        report = bank.import_path(root)
+
+    assert report.added == 3
+    assert len(report.files) == 2
+    assert len(report.failed) == 1
+    assert "未切分出任何题目" in report.failed[0].reason
+
+
+def test_single_file_level_failure_still_raises(temp_db: None) -> None:
+    """单文件请求不静默降级为「部分成功」：解析失败必须抛，让 HTTP 返回 400。"""
+    with pytest.raises(ImporterError, match="未切分出任何题目"):
+        bank.import_path(FIXTURES / "empty.md")

@@ -164,6 +164,6 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 
 - 存储仍为 SQLite：`db.py` 写死 `sqlite:///`、`config.py` 只有 `db_path`；需改为 `PRESSME_DB_URL` 可配、默认 PostgreSQL。`Question` 的 `excluded` 已补；`embedding` 暂以 JSON 文本列存放，迁移 pgvector 时改 `vector` 列并全量重嵌；
 - `docker-compose.yml` 现为单服务、`Dockerfile` 用 `PRESSME_DB_PATH`，均为骨架期产物；需补 pgvector 服务并改连接串；
-- ~~CLI 扁平占位~~ 已对齐规格命令树（`import file|url`、`sync feishu`、`profile …`、`embed`、`bank stats|search|exclude|include`、`interview …`、`report …`）；已实现 `import file` 与 `bank` 四个子命令，其余为显式占位（非零退出）；
+- ~~CLI 命令树~~ 已收缩为单一职责：只保留 `pressme import <文件|目录>`（文件系统批量，前端做不到）与 `version`；统计/检索/排除/面试/报告一律走 HTTP 与工作台，不再维护第二套入口；
 - ~~`max_turns` 更名 `max_questions`、`InterviewScore` 四固定列改 JSON~~ 已收口：配置字段与模型均跟随 `config/rubric.yaml`（扩展点 #5 的「改配置零代码」由此成立）。
 - ~~前端骨架页未挂载、`GET /` 404~~ 已收口：`frontend/`（Vue 3 + TS）构建产物由 FastAPI 挂载，未构建时 `/` 返回提示页，深链回落与 `/api` 优先级均有回归用例；骨架页已删除。

@@ -16,10 +16,8 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/ruff check src tests
 .venv/bin/mypy src                                # strict 配置在 pyproject.toml
 
-# 题库（已实现部分）
-.venv/bin/pressme import file tests/fixtures/jvm.md    # md/xml 导入，按 content_hash 去重
-.venv/bin/pressme bank search "GC 可达性"              # BM25 检索（向量未落地时降级并标记）
-.venv/bin/pressme bank exclude --source local:jvm      # 排除标记，可逆
+# 语料导入（CLI 的唯一职责：文件系统批量；其余操作走 HTTP 与前端）
+.venv/bin/pressme import tests/fixtures/    # 文件或目录（递归），按 content_hash 去重
 
 # 运行
 .venv/bin/uvicorn pressme.api.main:app --reload --port 8000
@@ -46,6 +44,7 @@ Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL/pgvector · DashScop
 - 新增能力走扩展点：新文件 + 注册表登记。`session.py` / `grader.py` 出现具体业务细节（选题规则、维度名、供应商 import）即架构退化
 - 兜底规则各配至少一个单测：追问上限（跟随 `PRESSME_MAX_FOLLOWUP_DEPTH`，默认 3）、主问题上限（`PRESSME_MAX_QUESTIONS`，追问不计入）、`evaluation_failed` 不中断且不计均分、会话内不重题、题库耗尽收尾、`excluded` 题不召回
 - 前端只渲染 API 下发的口径：均分、总分、强弱项阈值不得在前端重算；新视图 = `views/` 一个 `.vue` + `router.ts` 一行路由
+- CLI 不是第二套界面：只保留文件系统批量导入（`pressme import`）。新增能力只接 HTTP + 前端，不再往 CLI 加命令
 - 提交前 `ruff` + `mypy` + `pytest` 全绿。用例门槛分级：现阶段为 smoke（`/api/health` 200 + `content_hash` 拼接规范）；引擎与检索落地后，上述 6 条兜底规则各配用例，缺一即视为该能力未完成。只 `git add <明确路径>`，提交后 `git status` 确认清零
 
 ## ⚠️ Ask first

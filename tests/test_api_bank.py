@@ -66,7 +66,7 @@ def test_import_missing_file_is_400_with_reason(temp_db: None) -> None:
     resp = client.post("/api/bank/import", json={"channel": "file", "target": "nope.md"})
 
     assert resp.status_code == 400
-    assert "文件不存在" in resp.json()["detail"]
+    assert "路径不存在" in resp.json()["detail"]
 
 
 def test_exclude_without_selector_is_400(temp_db: None) -> None:

@@ -130,7 +130,7 @@ def import_corpus(payload: ImportRequest) -> ImportResultModel:
         )
 
     try:
-        report = bank.import_file(payload.target)
+        report = bank.import_path(payload.target)
     except ImporterError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
