@@ -12,7 +12,8 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/pytest tests/<file>.py -q               # 单文件
 .venv/bin/pytest -k follow_up_limit -q            # 单个用例
 
-# 检查（提交前必须全过）
+# 检查（提交前必须全过；CI 与本地共用同一条）
+make ci                                           # ruff + mypy + pytest + vue-tsc + vitest + wheel
 .venv/bin/ruff check src tests
 .venv/bin/mypy src                                # strict 配置在 pyproject.toml
 
@@ -46,7 +47,8 @@ Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL/pgvector · DashScop
 - 兜底规则各配至少一个单测：追问上限（跟随 `PRESSME_MAX_FOLLOWUP_DEPTH`，默认 3）、主问题上限（`PRESSME_MAX_QUESTIONS`，追问不计入）、`evaluation_failed` 不中断且不计均分、会话内不重题、题库耗尽收尾、`excluded` 题不召回
 - 前端只渲染 API 下发的口径：均分、总分、强弱项阈值不得在前端重算；新视图 = `views/` 一个 `.vue` + `router.ts` 一行路由
 - CLI 不是第二套界面：只保留文件系统批量导入（`pressme import`）。新增能力只接 HTTP + 前端，不再往 CLI 加命令
-- 提交前 `ruff` + `mypy` + `pytest` 全绿。用例门槛分级：现阶段为 smoke（`/api/health` 200 + `content_hash` 拼接规范）；引擎与检索落地后，上述 6 条兜底规则各配用例，缺一即视为该能力未完成。只 `git add <明确路径>`，提交后 `git status` 确认清零
+- 结构变更是破坏性变更：`models.py` 改列/唯一键后，旧库不做迁移（视为脏数据），执行 `make reset-db` 重建。启动时 `init_db()` 会校验关键列并给出该指示
+- 提交前 `make ci` 全绿。用例门槛分级：现阶段为 smoke（`/api/health` 200 + `content_hash` 拼接规范）；引擎与检索落地后，上述 6 条兜底规则各配用例，缺一即视为该能力未完成。只 `git add <明确路径>`，提交后 `git status` 确认清零
 
 ## ⚠️ Ask first
 

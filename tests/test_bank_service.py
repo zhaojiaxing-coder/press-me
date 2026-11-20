@@ -100,3 +100,44 @@ def test_single_file_level_failure_still_raises(temp_db: None) -> None:
     """单文件请求不静默降级为「部分成功」：解析失败必须抛，让 HTTP 返回 400。"""
     with pytest.raises(ImporterError, match="未切分出任何题目"):
         bank.import_path(FIXTURES / "empty.md")
+
+
+def test_search_uses_vector_channel_when_query_vector_given(temp_db: None) -> None:
+    """提供 query_vector 且库中已有嵌入时，必须双通道融合，不再标记降级。"""
+    from datetime import datetime
+
+    from pressme.db import session_scope
+    from pressme.models import Question
+    from pressme.retrieve.vector import encode
+
+    bank.import_path(JVM)
+    with session_scope() as session:
+        for question in session.query(Question):
+            question.embedding = encode([1.0, 0.0])
+            question.embedded_at = datetime.now()
+
+    outcome = bank.search("JVM", query_vector=[1.0, 0.0], limit=5)
+
+    assert outcome.degraded is False
+    assert outcome.hits
+    assert "vector" in outcome.hits[0].channels
+
+
+def test_search_stays_degraded_without_query_vector(temp_db: None) -> None:
+    """有嵌入但调用方没给查询向量时仍按 BM25 降级——避免静默丢弃向量能力。"""
+    from datetime import datetime
+
+    from pressme.db import session_scope
+    from pressme.models import Question
+    from pressme.retrieve.vector import encode
+
+    bank.import_path(JVM)
+    with session_scope() as session:
+        for question in session.query(Question):
+            question.embedding = encode([1.0, 0.0])
+            question.embedded_at = datetime.now()
+
+    outcome = bank.search("JVM", limit=5)
+
+    assert outcome.degraded is True
+    assert outcome.hits[0].channels == ("bm25",)

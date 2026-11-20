@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql.elements import ColumnElement
 
 from pressme.db import session_scope
@@ -18,6 +19,7 @@ from pressme.hashing import content_hash
 from pressme.ingest.base import ImporterError
 from pressme.ingest.local_file import LocalFileImporter
 from pressme.models import Question
+from pressme.retrieve import vector as vector_channel
 from pressme.retrieve.hybrid import Candidate, rank
 
 logger = logging.getLogger(__name__)
@@ -92,19 +94,25 @@ def _import_one(path: Path) -> FileImport:
                 skipped += 1
                 continue
 
-            session.add(
-                Question(
-                    title=item.title,
-                    body=item.body,
-                    answer=item.answer,
-                    topic=item.topic or outcome.topic,
-                    difficulty=item.difficulty,
-                    source=source,
-                    tags=",".join(item.tags),
-                    content_hash=digest,
-                )
-            )
-            session.flush()
+            # 查后插不原子：并发导入同一文件时靠 savepoint 隔离，冲突记为跳过
+            try:
+                with session.begin_nested():
+                    session.add(
+                        Question(
+                            title=item.title,
+                            body=item.body,
+                            answer=item.answer,
+                            topic=item.topic or outcome.topic,
+                            difficulty=item.difficulty,
+                            source=source,
+                            tags=",".join(item.tags),
+                            content_hash=digest,
+                        )
+                    )
+            except IntegrityError:
+                logger.info("导入冲突，按已存在处理：%s / %s", source, item.title)
+                skipped += 1
+                continue
             added += 1
 
     return FileImport(
@@ -238,8 +246,18 @@ def get_question(question_id: int) -> Question | None:
         return session.get(Question, question_id)
 
 
-def search(query: str, *, topic: str | None = None, limit: int = 20) -> SearchOutcome:
-    """混合检索入口：BM25 + 向量（未嵌入时降级）+ RRF + content_hash 去重。"""
+def search(
+    query: str,
+    *,
+    topic: str | None = None,
+    limit: int = 20,
+    query_vector: Sequence[float] | None = None,
+) -> SearchOutcome:
+    """混合检索入口：BM25 + 向量 + RRF + content_hash 去重。
+
+    `query_vector` 由调用方（将来的引擎/画像信号）提供；未提供或库中无向量时
+    按规格降级为纯 BM25，并在日志与 notes 双留痕。
+    """
     with session_scope() as session:
         filters: list[ColumnElement[bool]] = [Question.excluded.is_(False)]
         if topic:
@@ -259,8 +277,15 @@ def search(query: str, *, topic: str | None = None, limit: int = 20) -> SearchOu
         ]
         by_id = {row.id: row for row in rows}
 
-        # 向量通道尚未实现（embedding-provider 未落地）：按规格退化为纯 BM25
-        result = rank(candidates, query, vector_scores=None, limit=limit)
+        vector_scores: dict[int, float] | None = None
+        if query_vector is not None:
+            vector_hits = vector_channel.search(
+                ((row.id, row.embedding) for row in rows), query_vector, limit=50
+            )
+            if vector_hits:
+                vector_scores = {hit.id: hit.score for hit in vector_hits}
+
+        result = rank(candidates, query, vector_scores=vector_scores, limit=limit)
 
         hits = tuple(
             SearchHit(

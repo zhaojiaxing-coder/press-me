@@ -15,6 +15,8 @@ created → questioning → finished → reported
 - `finished`：达到结束条件（主问题数上限 / 候选人主动结束 / 题库耗尽 / 引擎判定覆盖足够）
 - `reported`：已生成面试报告
 
+`abandoned` **不是**持久状态：会话停在 `questioning` 且长期无新轮次时，由读取侧标记 `stale`（见「会话静默与报告补偿」），避免为一个展示需求引入状态迁移与批量改写。
+
 ## Requirements
 
 ### Requirement: 会话状态机
@@ -54,6 +56,22 @@ created → questioning → finished → reported
 
 - **WHEN** 候选人在第 5 道主问题后主动结束
 - **THEN** 会话置 `finished`，已完成轮次保留，报告按实际轮次生成
+
+### Requirement: 会话静默与报告补偿
+
+`questioning` 状态会话距最后一轮超过 `PRESSME_ABANDON_AFTER_HOURS`（默认 24）时，`GET /api/sessions` 的 `SessionSummary` MUST 置 `stale = true` 供界面显示「已搁置」；系统 MUST NOT 自动改写会话状态（避免把「明天继续」误判为放弃）。
+
+`finished` 超过 `PRESSME_REPORT_RETRY_MINUTES`（默认 5）仍未进入 `reported` 时，`GET /api/sessions/{id}/report` MUST 幂等触发生成并返回 202；报告生成 MUST NOT 只依赖进程内后台任务——进程重启后仍须能补上。
+
+#### Scenario: 隔夜未续的会话
+
+- **WHEN** 会话最后一条轮次是 26 小时前，用户打开会话列表
+- **THEN** 该会话显示「已搁置」（`stale = true`），状态仍为 `questioning`，点进去可继续作答
+
+#### Scenario: 报告生成被进程重启打断
+
+- **WHEN** 会话 `finished` 超过 5 分钟仍无报告
+- **THEN** 请求报告接口返回 202 并触发生成，重复请求幂等，不会生成两份
 
 ### Requirement: 回答提交校验
 

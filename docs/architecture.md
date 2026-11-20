@@ -154,7 +154,7 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 
 > 文档层与产品层待办（不在本清单重复）见 [docs/todo.md](todo.md)。
 >
-> 题库剩余差距：飞书增量同步、外部 URL 导入、向量通道（`embedding` 已留列但无 provider）、嵌入触发入口（HTTP 契约待定稿）、PostgreSQL/pgvector 迁移。
+> 题库剩余差距：飞书增量同步与外部 URL 导入；向量通道已实现（`retrieve/vector.py` 进程内余弦 + RRF 融合），但缺 EmbeddingProvider 产出 query 向量；嵌入触发入口契约已定稿（202 + `GET /api/bank/jobs/{id}`）；PostgreSQL/pgvector 迁移。
 
 ## 6. 部署形态与实现状态
 
@@ -162,7 +162,8 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 
 **当前骨架与目标的差距**（实现 question-bank 时一并收口，此前部署文件不代表目标形态）：
 
-- 存储仍为 SQLite：`db.py` 写死 `sqlite:///`、`config.py` 只有 `db_path`；需改为 `PRESSME_DB_URL` 可配、默认 PostgreSQL。`Question` 的 `excluded` 已补；`embedding` 暂以 JSON 文本列存放，迁移 pgvector 时改 `vector` 列并全量重嵌；
+- 存储仍为 SQLite：`db.py` 写死 `sqlite:///`、`config.py` 只有 `db_path`；需改为 `PRESSME_DB_URL` 可配、默认 PostgreSQL。`Question` 已补 `excluded` / `embedding` / `embedded_at`；`embedding` 为 JSON 文本、检索在进程内算余弦，迁移 pgvector 时改 `vector` 列与 `<=>` 查询；
+- 结构变更不做数据迁移：旧库一律视为脏数据，`make reset-db` 重建；`init_db()` 启动时校验关键列并给出该指示；
 - `docker-compose.yml` 现为单服务、`Dockerfile` 用 `PRESSME_DB_PATH`，均为骨架期产物；需补 pgvector 服务并改连接串；
 - ~~CLI 命令树~~ 已收缩为单一职责：只保留 `pressme import <文件|目录>`（文件系统批量，前端做不到）与 `version`；统计/检索/排除/面试/报告一律走 HTTP 与工作台，不再维护第二套入口；
 - ~~`max_turns` 更名 `max_questions`、`InterviewScore` 四固定列改 JSON~~ 已收口：配置字段与模型均跟随 `config/rubric.yaml`（扩展点 #5 的「改配置零代码」由此成立）。

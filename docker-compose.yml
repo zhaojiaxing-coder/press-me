@@ -4,7 +4,10 @@ services:
     ports:
       # 仅本地回环：容器内仍需 0.0.0.0 才能被映射，暴露面收敛在宿主侧
       - "127.0.0.1:8000:8000"
-    env_file: .env
+    # .env 缺失不应阻塞启动：零配置（示例题 + 无 LLM Key）也要能起
+    env_file:
+      - path: .env
+        required: false
     volumes:
       - pressme-data:/data
 

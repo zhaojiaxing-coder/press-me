@@ -1,4 +1,4 @@
-.PHONY: setup test lint serve web web-dev web-check web-test reset-db clean
+.PHONY: setup test lint serve web web-dev web-check web-test wheel-check ci reset-db clean
 
 setup:
 	python3.12 -m venv .venv
@@ -15,7 +15,7 @@ lint:
 serve:
 	.venv/bin/uvicorn pressme.api.main:app --reload --port 8000
 
-# 模型结构变更后（新增列/唯一键）须重建；旧库不会被 create_all 自动迁移
+# 结构变更即破坏性变更：不做历史数据迁移，旧库一律视为脏数据重建（见 AGENTS）
 reset-db:
 	.venv/bin/python -c "from pressme.config import settings; p = settings.db_path; p.unlink(missing_ok=True); print(f'已删除 {p}')"
 	.venv/bin/python scripts/seed_samples.py
@@ -32,6 +32,14 @@ web-check:
 
 web-test:
 	cd frontend && npm test
+
+# 打包自检：wheel 必须带上默认 rubric 等资源（仓库内测试看不出这个缺口）
+wheel-check:
+	.venv/bin/python scripts/check_wheel.py
+
+# 提交前全绿：后端 + 前端 + 打包。CI 与本地共用同一条命令
+ci: lint test web-check web-test wheel-check
+	@echo "全部通过：ruff / mypy / pytest / vue-tsc / vitest / wheel"
 
 clean:
 	rm -rf .venv .mypy_cache .ruff_cache .pytest_cache

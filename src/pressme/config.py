@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     max_context_tokens: int = 8000
     max_context_turns: int = 6
     max_answer_chars: int = 8000
+    # 会话静默多久在列表里显示「已搁置」（不改状态）；报告生成被打断多久后允许补生成
+    abandon_after_hours: int = 24
+    report_retry_minutes: int = 5
 
     # 存储
     db_path: Path = Path("data/pressme.db")

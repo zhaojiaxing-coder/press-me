@@ -63,7 +63,9 @@
 
 ### Requirement: 飞书文档同步
 
-飞书同步 SHALL 经 `POST /api/bank/import {channel: "feishu", target: <文件夹 token>}` 触发，增量拉取指定飞书文件夹下的在线文档并转为题目（请求/响应形状随实现定稿，见 `docs/todo.md`）。同步 MUST 以文档的 `update_time` 为增量游标：仅重新解析自上次同步后更新过的文档，未变化的文档 MUST NOT 重复消耗 API 配额。同步器 SHALL 记录每个文档的 token 与上次同步时间到本地 `sync_state` 表。
+飞书同步 SHALL 经 `POST /api/bank/import {channel: "feishu", target: <文件夹 token>}` 触发，增量拉取指定飞书文件夹下的在线文档并转为题目（请求/响应形状随实现定稿，见 `docs/todo.md`）。同步 MUST 以文档的 `update_time` 为增量游标：仅重新解析自上次同步后更新过的文档，未变化的文档 MUST NOT 重复消耗 API 配额。同步器 SHALL 记录每个文档的 token 与上次同步时间（UTC）到本地 `sync_state` 表。
+
+**删除与题号重排**：同步 MUST NOT 直接删除题目。本次快照中某文档缺失时，MUST 将该 `source` 下全部题目置 `excluded = true`，并在 `sync_state` 记 `missing_at`；文档重新出现时 MUST 撤销该标记。题目身份判据是 `content_hash`（标题 + 正文），与文档内题号无关——题号重排既不产生新题，也不丢旧题；正文改动才会被当作新题，旧题由上述缺失规则归档。
 
 #### Scenario: 首次全量同步
 
@@ -74,6 +76,11 @@
 
 - **WHEN** 在首次同步成功后再次执行同步，且期间仅 1 篇文档被编辑
 - **THEN** 系统只重新拉取并解析那 1 篇，其余 20 篇按增量游标跳过
+
+#### Scenario: 文档被删除
+
+- **WHEN** 某篇已同步的文档在飞书侧被删除后再次执行同步
+- **THEN** 该 `source` 下题目全部置 `excluded = true`，数据保留；文档恢复后重新同步会撤销该标记
 
 #### Scenario: 飞书凭证缺失
 
@@ -180,6 +187,8 @@ CLI 只保留文件系统批量导入：`pressme import <文件|目录>` ≡ `PO
 | PATCH | `/api/questions/{id}` | `{excluded: bool}` | `QuestionView` |
 | POST | `/api/bank/exclude` | `{source?: str, ids?: int[], excluded?: bool}` | `{affected: int}`（`excluded` 缺省 `true`，`false` 为批量恢复；`source` 与 `ids` 同时给出时取交集；两者都不给 → 400） |
 | GET | `/api/search` | query: `q`（必填）、`topic?`、`limit=20` | `SearchResult`（见下） |
+| POST | `/api/bank/embed` | `{all?: bool}` | `202 {job_id, total}`（异步） |
+| GET | `/api/bank/jobs/{job_id}` | — | `JobStatus`（嵌入与飞书同步共用） |
 
 ```
 ImportResult  = {channel, added, skipped, failed[{target, reason}], auto_embed}
@@ -187,10 +196,15 @@ QuestionView  = {id, title, body, answer?, topic, difficulty, source,
                  tags[], excluded, embedded}
 SearchResult  = {query, degraded, notes[], hits[{question: QuestionView,
                  score, channels[], sources[]}]}
+JobStatus     = {job_id, kind: "embed"|"import_feishu",
+                 state: "running"|"done"|"failed",
+                 processed, total, added?, skipped?, failed[{target, reason}], message?}
 ```
 
 `SearchResult.degraded = true` 表示向量通道缺席（题目未嵌入或服务不可用），此时 `channels` 只含 `bm25`；`sources` 为同一 `content_hash` 合并后的来源列表。
 
 `ImportResult.auto_embed` 取值 `not_requested` / `skipped`：自动嵌入未实现时不得因该字段拒绝整批导入，MUST 照常入库并如实标注 `skipped`。
+
+长任务（飞书同步、嵌入）MUST 以 `202 + job_id` 同步返回、经 `GET /api/bank/jobs/{job_id}` 轮询进度；单文件的 `file` 通道与单页 `url` 通道 MUST 同步返回 `ImportResult`，不得无谓地引入轮询。
 
 部分失败 MUST 以 `failed[]` 逐条返回原因，已成功条目 MUST 保持入库（不因单条失败回滚整批）。

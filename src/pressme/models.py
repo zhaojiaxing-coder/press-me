@@ -1,7 +1,9 @@
 """数据模型（SQLAlchemy 2.0 声明式）。
 
-schema 与 openspec/specs/question-bank/spec.md 的 Domain Model 一一对应：
-Question / Profile / Session / Turn / SyncState。
+目标 schema 对齐 openspec/specs/question-bank/spec.md 的 Domain Model
+（Question / Profile / Session / Turn / SyncState）。已知差异：`tags` 存为逗号
+分隔串、`skills` / `projects` 存为 JSON 串、`embedding` 暂为 JSON 文本列而非
+pgvector——迁移计划见 docs/architecture.md §6。
 """
 
 from __future__ import annotations
@@ -116,7 +118,8 @@ class SyncState(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     doc_token: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
     doc_title: Mapped[str] = mapped_column(String(300), default="")
-    last_update_time: Mapped[str] = mapped_column(String(50), nullable=False)
+    # 飞书 update_time：按 UTC 毫秒存整数语义的时间，避免字符串序比较出错
+    last_update_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     last_synced_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 

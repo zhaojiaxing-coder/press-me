@@ -6,6 +6,7 @@ import EmptyState from '../components/EmptyState.vue'
 import { api } from '../api/client'
 import type { MetaView } from '../api/types'
 import { useSessionStore } from '../stores/session'
+import { isSendEnabled, shouldSubmitOnEnter } from '../utils/composer'
 
 /** 单条回答上限由后端下发（/api/meta），前端不硬编码。 */
 const maxAnswerChars = ref(8000)
@@ -18,7 +19,14 @@ const textarea = ref<HTMLTextAreaElement | null>(null)
 const pinned = ref(true)
 
 const remaining = computed(() => maxAnswerChars.value - answer.value.length)
-const canSubmit = computed(() => store.canSend && answer.value.trim().length > 0 && remaining.value >= 0)
+const canSubmit = computed(() =>
+  isSendEnabled({
+    text: answer.value,
+    busy: store.busy,
+    sessionState: store.view?.state ?? 'created',
+    remaining: remaining.value,
+  }),
+)
 
 const stateLabel = computed(
   () =>
@@ -34,10 +42,17 @@ const decisionLabel: Record<string, string> = {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Enter') return
-  // 输入法组合态下回车只用于上屏：中文回答被截断误发是最常见的交互事故
-  if (composing.value || event.isComposing) return
-  if (event.shiftKey) return
+  // 判定逻辑抽在 utils/composer（含 Safari 的 keyCode=229 时序），此处只做绑定
+  const submit = shouldSubmitOnEnter(
+    {
+      key: event.key,
+      shiftKey: event.shiftKey,
+      isComposing: event.isComposing,
+      keyCode: event.keyCode,
+    },
+    composing.value,
+  )
+  if (!submit) return
   event.preventDefault()
   void send()
 }

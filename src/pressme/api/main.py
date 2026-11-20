@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -19,6 +21,7 @@ from starlette.types import Scope
 
 from pressme.api.routes import router
 from pressme.config import settings
+from pressme.db import init_db
 
 # 包内默认静态目录：src/pressme/web/dist（`make web` 的产物）
 _PACKAGE_WEB = Path(__file__).resolve().parent.parent / "web" / "dist"
@@ -92,8 +95,16 @@ def web_dist() -> Path:
     return Path(settings.web_dir) if settings.web_dir else _PACKAGE_WEB
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """启动即建表并校验结构：库过旧时立刻报错，而不是等第一个查询炸。"""
+    del app
+    init_db()
+    yield
+
+
 def create_app() -> FastAPI:
-    app = FastAPI(title="press-me", version="0.1.0")
+    app = FastAPI(title="press-me", version="0.1.0", lifespan=lifespan)
     # 仅本地来源：同源访问无需 CORS，此处只为 Vite 开发服务器（:5173）留口
     app.add_middleware(
         CORSMiddleware,
