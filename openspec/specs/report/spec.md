@@ -83,7 +83,8 @@ ReportView    = {session_id, generated_at, profile_snapshot, weights,
                  topics[{topic, dimensions{}, weak[], strong[], insufficient[], samples}],
                  turns[{turn_index, question, scores?, decision}],
                  comments, suggestions[{text, turn_index?}],
-                 missing_turns[], coverage{asked, exhausted}}
+                 missing_turns[], coverage{asked, exhausted},
+                 tokens{input, output, estimated_turns[]}}
 ReportSummary = {session_id, generated_at, total, dimensions{key: mean}}
 ```
 

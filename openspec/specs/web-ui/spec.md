@@ -4,7 +4,7 @@
 
 把面试会话、报告、题库与画像暴露为可在浏览器操作的单一工作台。前端是独立 TypeScript 工程，构建产物由 FastAPI 静态挂载；本规格定义视图契约、流式渲染、错误降级与「不复制后端口径」的边界。
 
-**状态**：已实现工作台外壳与 5 个视图（面试 / 会话 / 报告 / 题库 / 画像），构建产物由 FastAPI 挂载；业务接口未实现时按 501 降级，不伪造数据。原静态骨架页已删除，不保留第二套界面。
+**状态**：已实现工作台外壳与 5 个视图（面试 / 会话 / 报告 / 题库 / 画像），构建产物由 FastAPI 挂载；业务接口未实现时按 501 降级，不伪造数据。原静态骨架页已删除，不保留第二套界面。视图层仍有 MUST 项未落地（报告综合评语渲染、题库排除开关、画像 JSON 校正、对比度），逐条见 `docs/todo.md`。
 
 ## 技术选型
 
@@ -16,10 +16,10 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 
 | 状态 | 字段 | 来源 |
 |---|---|---|
-| `SessionView` | `id` / `state` / `interview_type` / `strategy` / `profile_id` / `turns[]` | `GET /api/sessions/{id}` |
+| `SessionView` | `id` / `state` / `interview_type` / `strategy` / `profile_id` / `turns[]` / `current_question?` | `GET /api/sessions/{id}` |
 | `TurnView` | `turn_index` / `question_text` / `answer_text` / `parent_turn_id` / `scores` / `decision` / `evaluation_failed` | 同上，逐轮由 SSE `done` 增量补齐 |
 | `StreamBuffer` | 当前轮 `feedback` 文本，按 chunk 追加 | SSE `feedback` 事件 |
-| `ReportView` | `totals` / `dimensions[]` / `topics[]` / `turns[]` / `comments` / `suggestions[]` / `missing_turns[]` | `GET /api/sessions/{id}/report` |
+| `ReportView` | `total` / `weights` / `profile_snapshot` / `dimensions[]` / `topics[]` / `turns[]` / `comments` / `suggestions[]` / `missing_turns[]` / `coverage` / `tokens` | `GET /api/sessions/{id}/report` |
 | `BankStats` | `total` / `embedded` / `excluded` / `by_topic[]` | `GET /api/bank/stats` |
 | `ProfileView` | `skills[]` / `projects[]` / `manually_edited` | `GET /api/profiles/current` |
 
@@ -27,13 +27,16 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 
 | 资源 | 端点 | 归属 | 状态 |
 |---|---|---|---|
-| 会话启动 / 恢复 / 结束 / 列表 | `POST /api/sessions`、`GET /api/sessions/{id}`、`POST /api/sessions/{id}/finish`、`GET /api/sessions` | interview-engine | 端点已占位（501），HTTP 契约待该规格补齐 |
-| 回答提交（SSE） | `POST /api/sessions/{id}/answer` | interview-engine | 同上 |
-| 报告 | `GET /api/sessions/{id}/report`、`GET /api/reports` | report | 同上 |
-| 题库导入 / 排除 / 统计 | `POST /api/bank/import`、`PATCH /api/questions/{id}`、`GET /api/bank/stats`、`POST /api/bank/exclude` | question-bank | 已定义（该规格「HTTP 接口」节） |
-| 画像导入 / 校正 | `POST /api/profiles`、`PATCH /api/profiles/{id}`、`GET /api/profiles/current` | resume-profile | 已定义（该规格「HTTP 接口」节） |
+| 会话启动 / 恢复 / 结束 / 列表 | `POST /api/sessions`、`GET /api/sessions/{id}`、`POST /api/sessions/{id}/finish`、`GET /api/sessions` | interview-engine | 契约已定义（该规格「HTTP 接口」节）；仅 `POST /sessions` 占位 501，其余未注册 |
+| 会话 events 通道（question 事件 / 重连补发） | `GET /api/sessions/{id}/events` | interview-engine | 同上 |
+| 回答提交（SSE） | `POST /api/sessions/{id}/answer` | interview-engine | 契约已定义；端点占位 501 |
+| 报告 | `GET /api/sessions/{id}/report`、`GET /api/reports`、`POST /api/sessions/{id}/report/regen` | report | 契约已定义；仅 `GET /sessions/{id}/report` 占位 501，其余未注册 |
+| 题库导入 / 排除 / 统计 | `POST /api/bank/import`、`PATCH /api/questions/{id}`、`GET /api/bank/stats`、`POST /api/bank/exclude` | question-bank | 契约已定义（该规格「HTTP 接口」节）；端点未注册 |
+| 画像导入 / 校正 | `POST /api/profiles`、`PATCH /api/profiles/{id}`、`GET /api/profiles/current` | resume-profile | 契约已定义（该规格「HTTP 接口」节）；端点未注册 |
 
 > 口径原则：HTTP 契约由各归属能力规格定义（CLI 与之语义等价），本规格只依赖响应形态，不复述业务规则；新增端点时改归属规格，不改本表以外的内容。
+>
+> 降级现状：未注册端点不返回 501（POST 得 405，GET 在前端构建后可能命中 SPA 回落——该行为违反「构建与交付契约」，修复见 docs/todo.md）。前端对 501 之外的「能力不可用」响应同样按「错误边界与安全」行内降级，不伪造数据。
 
 ## Requirements
 
@@ -43,7 +46,7 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 
 构建产物 MUST NOT 进入 git（`.gitignore` 排除 `frontend/node_modules/`、`frontend/dist/` 与 `src/pressme/web/dist/`）。挂载目录不存在时，服务 MUST 在 `/` 返回内置构建提示页（含 `make web` 命令与 Node 版本要求），MUST NOT 返回 404——保证「未构建也能起服务」，因此 `make setup` MUST NOT 依赖 Node。
 
-前端使用 history 路由，页面深链（如 `/report/3`）MUST 回落到 `index.html` 并返回 200；缺失的静态资源（`/assets/*` 或带扩展名的路径）MUST 保持 404，MUST NOT 回落为 HTML。
+前端使用 history 路由，页面深链（如 `/report/3`）MUST 回落到 `index.html` 并返回 200；缺失的静态资源（`/assets/*` 或带扩展名的路径）MUST 保持 404，MUST NOT 回落为 HTML。未注册的 `/api/*` 路径 MUST 返回 JSON 404，MUST NOT 回落为 SPA HTML——回落判据 MUST 排除 `api/` 前缀。
 
 #### Scenario: 未构建前端时启动
 
@@ -55,15 +58,20 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 - **WHEN** 执行 `make web` 后访问 `/` 与 `/api/health`
 - **THEN** `/` 返回 SPA 入口，`/api/health` 仍返回 JSON，无路径遮蔽
 
+#### Scenario: 构建后未注册的 API 路径
+
+- **WHEN** 前端已构建，请求一个未注册的 API 路径（如 `GET /api/typo`）
+- **THEN** 返回 JSON 404，不返回 index.html
+
 ### Requirement: 流式回答契约（SSE over POST）
 
-`EventSource` 只支持 GET，无法承载 `POST /api/sessions/{id}/answer`，客户端 MUST 使用 `fetch` + `ReadableStream` 消费 `text/event-stream`，MUST NOT 使用 `EventSource`。
+`POST /api/sessions/{id}/answer` 的 answer 流 MUST 用 `fetch` + `ReadableStream` 消费（`EventSource` 只支持 GET），MUST NOT 使用 `EventSource`；`GET /api/sessions/{id}/events` 通道 MAY 使用原生 `EventSource`。
 
-客户端 MUST 按 `event:` 字段分发 `question` / `feedback` / `done` / `error` 四类事件（契约见 interview-engine 规格「流式交互」）。分帧 MUST 按空行边界切分并保留跨 chunk 残余缓冲——单次 `read()` 可能截断半个事件或一个事件包含多帧。
+客户端 MUST 按 `event:` 字段分发 `question` / `feedback` / `done` / `error` 四类事件（契约见 interview-engine 规格「流式交互」：`question` 来自 events 通道，其余来自 answer 流）。分帧 MUST 按空行边界切分并保留跨 chunk 残余缓冲——单次 `read()` 可能截断半个事件或一个事件包含多帧。
 
-`error` 事件 MUST 以行内提示呈现（含 `retryable` 语义：可重试给出「重试」按钮，不可重试提示原因），MUST NOT 清空当前会话已经渲染的内容。事件 `id` MUST 被记录，重连时以 `Last-Event-ID` 请求补发；服务端不补发时按「拉全量状态」处理。
+`error` 事件 MUST 以行内提示呈现（含 `retryable` 语义：可重试给出「重试」按钮，不可重试提示原因），MUST NOT 清空当前会话已经渲染的内容。events 通道的事件 `id` MUST 被记录，重连时以 `Last-Event-ID` 请求补发；服务端不补发时按「拉全量状态」处理。
 
-收到 `done` 后 MUST 解锁输入框并渲染下一动作（追问或新题）。连接异常结束且未收到 `done` 时，MUST 显示可点击的「重连」，重连走 `GET /api/sessions/{id}` 拉取全量状态，MUST NOT 丢弃已渲染轮次、MUST NOT 重复提交上一次回答。
+收到 `done` 后 MUST 解锁输入框并按 `next.action` 渲染下一动作（追问或新题，题目文本经 events 通道的 `question` 事件到达）；`evaluation_failed = true` 的 `done` MUST 显示「评估缺失」标记。answer 流异常结束且未收到 `done` 时，MUST 显示可点击的「重连」，重连走 `GET /api/sessions/{id}` 拉取全量状态，MUST NOT 丢弃已渲染轮次、MUST NOT 重复提交上一次回答。events 通道断线由 `EventSource` 自动重连并携带 `Last-Event-ID`。
 
 #### Scenario: 事件被 chunk 边界截断
 
@@ -75,13 +83,18 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 - **WHEN** `feedback` 流式过程中网络中断，未收到 `done`
 - **THEN** 输入框保持锁定并出现「重连」；点击后拉取会话全量状态，已渲染轮次仍在，会话从当前轮继续
 
+#### Scenario: events 通道跨重连补发
+
+- **WHEN** events 通道断线后重连，携带最后收到的事件 `id`
+- **THEN** 服务端补发其后缺失的 `question` 事件；无法补发时重发当前未作答题，已渲染轮次不重复
+
 ### Requirement: 回答输入约束
 
 发送按钮 MUST 在以下条件同时成立时才可用：去首尾空白后非空、无进行中的请求、会话状态为 `questioning`。
 
 中文输入法组合态下按 Enter MUST NOT 触发发送（`compositionstart` 至 `compositionend` 之间），否则中文回答会被截断误发；Shift+Enter MUST 插入换行；Enter MUST 发送。
 
-单条回答超过 `MAX_ANSWER_CHARS`（默认 8000）时，前端 MUST 在输入层拦截并显示剩余字数，MUST NOT 静默截断后提交。
+单条回答超过 `MAX_ANSWER_CHARS`（取后端 `PRESSME_MAX_ANSWER_CHARS` 配置，默认 8000，前后端 MUST 同值）时，前端 MUST 在输入层拦截并显示剩余字数，MUST NOT 静默截断后提交。
 
 #### Scenario: 输入法选字时回车
 
@@ -113,7 +126,7 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 
 报告页 MUST 包含：总分与各维度均分、维度雷达图、按专题的强弱项表、逐轮摘要（题 / 得分 / 决策）、综合评语、改进建议、数据缺失小节。
 
-页面 MUST 显式标注「均分不含评估失败轮」，MUST 展示题库覆盖不足时的实际覆盖题数。前端 MUST NOT 重算均分、总分或强弱项判定，一律渲染 API 返回值——口径只允许存在于后端一处。
+页面 MUST 显式标注「均分不含评估失败轮」，MUST 展示题库覆盖不足时的实际覆盖题数。雷达图的分制上限 MUST 取自 rubric 配置（经 API 返回），MUST NOT 硬编码。前端 MUST NOT 重算均分、总分或强弱项判定，一律渲染 API 返回值——口径只允许存在于后端一处。
 
 #### Scenario: 含失败轮的报告
 

@@ -59,12 +59,12 @@ Profile.skills ─┐
 ### 面试流（在线，流式）
 
 ```
+GET /sessions/{id}/events（长连接，question 事件：开场首题 / 恢复重发 / 新题与追问文本）
 POST /sessions/{id}/answer
   → session.py 状态机（持久化每轮）
-  → grader.py：LLMProvider.chat(json_mode=True) → Verdict JSON
+  → grader.py：LLMProvider.chat(json_mode=True) → Verdict JSON（每轮仅一次调用）
   → strategies[default].follow_up / next_question（消费 Verdict）
-  → SSE 推流：feedback（评估文字）→ done（verdict + 下一动作）
-     question 事件仅用于开场首题与中断恢复重发
+  → answer 流：feedback（verdict.feedback 分段推送）→ done（verdict + 下一动作）
 ```
 
 ## 3. 关键设计决策
@@ -149,7 +149,7 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 | 面试引擎 | MockProvider 录放 → 断言状态迁移、兜底规则（追问上限/主问题上限/不重题/耗尽收尾） | 否 |
 | 报告 | 构造 turns → 断言结构与失败轮排除 | 否 |
 | API | FastAPI TestClient + mock provider | 否 |
-| 前端 | Vitest 单测：SSE 分帧器（chunk 截断 / 多帧同包）、IME 组合态、禁用条件；组件测试渲染报告/会话只读契约字段 | 否 |
+| 前端 | Vitest 单测。现状：仅 SSE 分帧器（chunk 截断 / 多帧同包，`sse.test.ts`）；目标补齐：IME 组合态、禁用条件、组件测试渲染报告/会话只读契约字段（缺口见 docs/todo.md） | 否 |
 
 测试基线原则（分阶段）：现阶段用例门槛为 smoke——服务可启动（`/api/health` 200）与跨通道去重规范（`content_hash` 拼接）。引擎与检索落地后，每条「兜底规则」（追问上限随配置、主问题上限、evaluation_failed 不中断且不计均分、嵌入失败降级 BM25、会话内不重题、题库耗尽收尾、excluded 题不召回）必须有对应用例，缺一条即视为该能力未完成；对声称的守卫，变异测试验证（种假违规 → 测试翻红）。
 

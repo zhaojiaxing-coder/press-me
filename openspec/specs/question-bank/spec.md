@@ -42,7 +42,7 @@
 
 ### Requirement: 本地文件导入
 
-`pressme import file <路径>` SHALL 支持导入 `.md` 与 `.xml` 两种格式的题库文件（对应作者现有的 md/xml 双格式语料）。导入器 MUST 按文件内既有结构切分题目：md 按「标题层级 + 问题句式」识别题边界，xml 按既有题库标签切分。专题名声明约定：YAML front matter 的 `topic` 字段优先，其次文件首个一级标题，均无时取文件名（去扩展名）。单个文件导入失败 SHALL 中断并报告，不写半成品数据。
+`pressme import file <路径>` SHALL 支持导入 `.md` 与 `.xml` 两种格式的题库文件（对应作者现有的 md/xml 双格式语料）。导入器 MUST 按文件内既有结构切分题目：md 按「标题层级 + 问题句式」识别题边界，xml 按既有题库标签切分。专题名声明约定：YAML front matter 的 `topic` 字段优先，其次文件首个一级标题，均无时取文件名（去扩展名）。失败分两层：**文件级失败**（文件不可读、格式非法、切分不出任何题目）SHALL 中断该文件导入并报告，不写任何数据；**条目级失败**（文件可解析但个别题目切分/校验失败）不中断整批，已成功条目保持入库，失败条目逐条报告原因（见「HTTP 接口」的 `failed[]`）。
 
 #### Scenario: 导入 md 题库
 
@@ -53,6 +53,11 @@
 
 - **WHEN** 对已导入过的文件再次执行导入
 - **THEN** 系统按 `content_hash` 跳过已存在题目，只导入新增题，并在输出中报告「跳过 N 条 / 新增 M 条」
+
+#### Scenario: 文件内个别题目解析失败
+
+- **WHEN** 一份含 21 题的 md 文件中有 2 题切分失败，其余 19 题合法
+- **THEN** 19 题入库，2 条失败原因逐条报告，不因条目级失败回滚整批
 
 ### Requirement: 飞书文档同步
 
@@ -164,7 +169,7 @@ CLI 与 HTTP 语义 MUST 等价：`pressme import file <p>` ≡ `POST /api/bank/
 |---|---|---|---|
 | POST | `/api/bank/import` | `{channel: "file"\|"url"\|"feishu", target: str, auto_embed?: bool}` | `ImportResult` |
 | GET | `/api/bank/stats` | — | `{total, embedded, excluded, by_topic[{topic, count}]}` |
-| GET | `/api/questions` | query: `topic?`, `q?`, `limit=20` | `QuestionView[]` |
+| GET | `/api/questions` | query: `topic?`, `q?`, `limit=20` | `QuestionView[]`（`q` 为题面子串过滤，匹配 title/body，非混合检索入口；混合检索供引擎内部选题使用） |
 | PATCH | `/api/questions/{id}` | `{excluded: bool}` | `QuestionView` |
 | POST | `/api/bank/exclude` | `{source?: str, ids?: int[]}` | `{affected: int}` |
 
