@@ -72,6 +72,7 @@ class QuestionPatch(BaseModel):
 class ExcludeRequest(BaseModel):
     source: str | None = None
     ids: list[int] | None = None
+    excluded: bool = True
 
 
 class AffectedModel(BaseModel):
@@ -128,6 +129,8 @@ def import_corpus(payload: ImportRequest) -> ImportResultModel:
                 "（规格：question-bank「外部 URL 导入」/「飞书文档同步」）"
             ),
         )
+    if payload.auto_embed:
+        raise HTTPException(status_code=501, detail="自动嵌入待实现（规格：embedding-provider）")
 
     try:
         report = bank.import_path(payload.target)
@@ -177,7 +180,9 @@ def patch_question(question_id: int, payload: QuestionPatch) -> QuestionModel:
 @router.post("/bank/exclude", response_model=AffectedModel)
 def exclude_questions(payload: ExcludeRequest) -> AffectedModel:
     try:
-        affected = bank.set_excluded(ids=payload.ids, source=payload.source, excluded=True)
+        affected = bank.set_excluded(
+            ids=payload.ids, source=payload.source, excluded=payload.excluded
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return AffectedModel(affected=affected)

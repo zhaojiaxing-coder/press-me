@@ -40,10 +40,10 @@ created → questioning → finished → reported
 
 系统 SHALL 提供会话的启动、恢复、主动结束与历史查询：
 
-- 启动：`POST /api/sessions`（可选参数 `interview_type` / `strategy` / `profile_id`，缺省 `technical` / `skill_first` / 最新画像），CLI 对应 `pressme interview start`；响应为 JSON `SessionView`（含首题 `current_question`），客户端直接渲染首题，不依赖流式事件；
-- 恢复：`GET /api/sessions/{id}` 返回会话状态、全部已完成轮次与未作答的 `current_question`；CLI 对应 `pressme interview resume <id>`；
-- 主动结束：`POST /api/sessions/{id}/finish`，CLI 对应 `pressme interview end <id>`；结束后按 report 规格触发报告；
-- 历史：`pressme interview list` 输出会话 id、时间、类型、状态与主问题数。
+- 启动：`POST /api/sessions`（可选参数 `interview_type` / `strategy` / `profile_id`，缺省 `technical` / `skill_first` / 最新画像）；响应为 JSON `SessionView`（含首题 `current_question`），客户端直接渲染首题，不依赖流式事件；
+- 恢复：`GET /api/sessions/{id}` 返回会话状态、全部已完成轮次与未作答的 `current_question`；
+- 主动结束：`POST /api/sessions/{id}/finish`；结束后按 report 规格触发报告；
+- 历史：`GET /api/sessions` 输出会话 id、时间、类型、状态与主问题数（`SessionSummary[]`）。
 
 #### Scenario: 缺省参数启动
 
@@ -201,7 +201,7 @@ created → questioning → finished → reported
 - **THEN** 全部面试引擎用例在录放 mock 下通过，无任何真实 API 调用，CI 无需凭证
 ## HTTP 接口
 
-CLI 与 HTTP 是同一套能力的两个入口，语义 MUST 等价（`pressme interview start` ≡ `POST /api/sessions`）。
+HTTP 是会话能力的唯一入口；CLI 只承担文件系统批量导入（见 question-bank「HTTP 接口」），不提供会话命令。
 
 | 方法 | 路径 | 请求体 | 响应 |
 |---|---|---|---|

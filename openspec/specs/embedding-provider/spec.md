@@ -8,7 +8,7 @@
 
 ### Requirement: 统一抽象接口
 
-系统 MUST 定义 `EmbeddingProvider` 协议，至少包含：`name: str`、`dimension: int`（该供应商产出向量的维度）与 `embed(texts: list[str]) -> list[list[float]]`（批量嵌入，返回顺序与输入一致）。导入自动嵌入、`pressme embed`、向量检索通道与画像语义信号 MUST 仅依赖此协议，禁止 import 任何具体供应商 SDK。
+系统 MUST 定义 `EmbeddingProvider` 协议，至少包含：`name: str`、`dimension: int`（该供应商产出向量的维度）与 `embed(texts: list[str]) -> list[list[float]]`（批量嵌入，返回顺序与输入一致）。导入自动嵌入、手动嵌入触发（HTTP）、向量检索通道与画像语义信号 MUST 仅依赖此协议，禁止 import 任何具体供应商 SDK。
 
 #### Scenario: 消费方只面向协议编程
 
@@ -36,12 +36,12 @@
 
 ### Requirement: 维度一致性
 
-pgvector 列宽 MUST 与默认供应商声明的维度一致（当前 1024）。嵌入结果维度与列宽不一致时，系统 MUST 报错并提示处理路径（更换同维度模型，或迁移列宽后 `pressme embed --all` 全量重嵌），MUST NOT 静默截断、填充或写入失败向量。
+pgvector 列宽 MUST 与默认供应商声明的维度一致（当前 1024）。嵌入结果维度与列宽不一致时，系统 MUST 报错并提示处理路径（更换同维度模型，或迁移列宽后经嵌入入口显式全量重嵌），MUST NOT 静默截断、填充或写入失败向量。
 
 #### Scenario: 换用不同维度的本地模型
 
 - **WHEN** 切换到输出 768 维的 Ollama 嵌入模型且未迁移列宽
-- **THEN** 嵌入命令报错并提示维度不匹配与两条处理路径，库中已有向量不被破坏
+- **THEN** 嵌入入口报错并提示维度不匹配与两条处理路径，库中已有向量不被破坏
 
 ### Requirement: 失败语义统一
 

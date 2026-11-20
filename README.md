@@ -28,7 +28,7 @@
 | 简历画像 | PDF 本地解析 → 技能 + 项目结构，支持人工校正；无画像时降级为通用题库模式 | 规格完成，待实现 |
 | 面试引擎 | 显式状态机（可中断恢复）+ 结构化 rubric 评估 + 可插拔出题/追问策略 | 规格完成；协议骨架就位 |
 | 面试报告 | 维度均分、专题强弱项、逐轮摘要、改进建议，Markdown 持久化 | 规格完成，待实现 |
-| 面试工作台 | Vue 3 + TS 单页：会话流式对话、报告雷达与逐轮回看、题库与画像管理 | 外壳与五视图已实现；业务接口待落地 |
+| 面试工作台 | Vue 3 + TS 单页：会话流式对话、报告雷达与逐轮回看、题库与画像管理 | 外壳与五视图已实现；题库接口已联通，面试 / 报告待落地 |
 | LLM 抽象 | Provider 协议 + DashScope/Ollama 双实现 + 录放 mock，测试全离线 | 协议与错误层级已实现；供应商实现待落地 |
 | 嵌入抽象 | EmbeddingProvider 协议 + DashScope/Ollama 双实现 + 确定性 mock，维度一致性校验 | 规格完成，待实现 |
 
@@ -42,7 +42,7 @@ make web       # 构建前端工作台（需 Node 22+；跳过则首页显示构
 make serve     # http://localhost:8000
 ```
 
-> 当前可体验：示例题灌入、`/api/health`、前端工作台外壳（五个视图可切换）。业务接口尚未实现：已占位的 4 个端点返回 501，未注册端点返回 JSON 404，页面一律行内提示，不伪造数据。
+> 当前可体验：示例题灌入、`/api/health`、题库导入 / 统计 / 排除 / 检索、前端工作台外壳（五个视图可切换）。面试与报告接口尚未实现：3 个占位端点（会话创建 / 回答提交 / 报告）与未实现的导入通道（url / feishu）返回 501，未注册端点返回 JSON 404，页面一律行内提示，不伪造数据。
 
 配置模型供应商（可选，示例题模式可用 mock 跑通全流程）：
 
@@ -83,7 +83,7 @@ pressme import ~/agent-interview/JVM必会.md   # 也可以只导一个文件
 
 ## 当前状态
 
-规格阶段：7 个能力规格已写完，question-bank 首段落已实现（本地导入 + BM25 检索 + RRF 去重 + 排除标记，`pressme import file` / `pressme bank search` / `/api/search`）。后续按「题库剩余（飞书 / URL / 向量通道 / PostgreSQL 迁移）→ LLM 抽象 → 嵌入抽象 → 面试引擎 → 画像 → 报告」推进；差距清单见 [docs/architecture.md §6](docs/architecture.md)。欢迎通过 Issue 交流。
+规格阶段：7 个能力规格已写完，question-bank 首段落已实现（本地导入 + BM25 检索 + RRF 去重 + 排除标记，`pressme import` / `/api/search`）。后续按「题库剩余（飞书 / URL / 向量通道 / PostgreSQL 迁移）→ LLM 抽象 → 嵌入抽象 → 面试引擎 → 画像 → 报告」推进；差距清单见 [docs/architecture.md §6](docs/architecture.md)。欢迎通过 Issue 交流。
 
 ## License
 

@@ -8,7 +8,7 @@
 
 ### Requirement: 报告生成时机
 
-报告 SHALL 在会话进入 `finished` 后自动生成，MUST NOT 阻塞面试流程本身。生成失败 SHALL 允许重试（`pressme report regen <session_id>`）。重新生成时，旧报告 MUST 先归档到 `data/reports/history/<session_id>.<UTC 时间戳>.md`，再覆盖当前报告 `data/reports/<session_id>.md`；库中结构化摘要保留最新一份。
+报告 SHALL 在会话进入 `finished` 后自动生成，MUST NOT 阻塞面试流程本身。生成失败 SHALL 允许重试（`POST /api/sessions/{id}/report/regen`）。重新生成时，旧报告 MUST 先归档到 `data/reports/history/<session_id>.<UTC 时间戳>.md`，再覆盖当前报告 `data/reports/<session_id>.md`；库中结构化摘要保留最新一份。
 
 #### Scenario: 面试结束后自动出报告
 
@@ -18,11 +18,11 @@
 #### Scenario: 报告重试
 
 - **WHEN** 首次生成因 LLM 超时失败
-- **THEN** 面试数据不丢，执行重试命令后报告成功生成
+- **THEN** 面试数据不丢，调用重试接口后报告成功生成
 
 #### Scenario: 重新生成保留历史
 
-- **WHEN** 对已有报告的会话执行 `regen`
+- **WHEN** 对已有报告的会话调用 `POST /api/sessions/{id}/report/regen`
 - **THEN** 旧版完整保留在 `history/` 目录，当前路径为新版，两版均可读
 
 ### Requirement: 报告内容结构
@@ -49,12 +49,12 @@
 
 ### Requirement: 跨会话可比
 
-报告 MUST 记录生成时间、`profile_id` 与生成时的画像快照（skills / projects JSON），使同一候选人的多次面试可按时间对比，且不受画像后续编辑影响。系统 SHOULD 提供 `pressme report list` 输出历史会话的维度分数表，便于观察趋势。
+报告 MUST 记录生成时间、`profile_id` 与生成时的画像快照（skills / projects JSON），使同一候选人的多次面试可按时间对比，且不受画像后续编辑影响。系统 SHOULD 提供 `GET /api/reports` 输出历史会话的维度分数表（`ReportSummary[]`），便于观察趋势。
 
 #### Scenario: 两次面试的维度对比
 
 - **WHEN** 同一用户相隔一周完成两次面试
-- **THEN** `report list` 输出两行的维度分数表，可直接看出「深度」维度是否提升
+- **THEN** `GET /api/reports` 输出两行的维度分数表，可直接看出「深度」维度是否提升
 
 #### Scenario: 画像编辑不影响历史报告
 

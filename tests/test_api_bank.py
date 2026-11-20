@@ -74,6 +74,28 @@ def test_exclude_without_selector_is_400(temp_db: None) -> None:
     assert client.post("/api/bank/exclude", json={}).status_code == 400
 
 
+def test_exclude_batch_restore_via_excluded_false(temp_db: None) -> None:
+    """批量恢复整篇文档：excluded=false 走同一端点（规格「批量恢复整篇文档」场景）。"""
+    client = TestClient(app)
+    client.post("/api/bank/import", json={"channel": "file", "target": JVM})
+    client.post("/api/bank/exclude", json={"source": "local:jvm"})
+    assert client.get("/api/bank/stats").json()["excluded"] == 3
+
+    restored = client.post("/api/bank/exclude", json={"source": "local:jvm", "excluded": False})
+    assert restored.json()["affected"] == 3
+    assert client.get("/api/bank/stats").json()["excluded"] == 0
+    assert client.get("/api/search", params={"q": "JVM"}).json()["hits"]
+
+
+def test_import_auto_embed_true_is_explicitly_unimplemented(temp_db: None) -> None:
+    client = TestClient(app)
+    resp = client.post(
+        "/api/bank/import", json={"channel": "file", "target": JVM, "auto_embed": True}
+    )
+    assert resp.status_code == 501
+    assert "嵌入" in resp.json()["detail"]
+
+
 def test_patch_unknown_question_is_404(temp_db: None) -> None:
     client = TestClient(app)
     assert client.patch("/api/questions/9999", json={"excluded": True}).status_code == 404

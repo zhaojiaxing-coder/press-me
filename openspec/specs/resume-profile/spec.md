@@ -22,21 +22,21 @@ Profile 记录 MUST 包含：
 
 ### Requirement: PDF 简历解析
 
-`pressme profile import <简历.pdf>` SHALL 从 PDF 提取全文文本，并从中解析出技能列表与项目列表。解析 MUST 在本地完成，不得将简历内容发送至任何远端服务（隐私红线）。
+画像导入 SHALL 经 `POST /api/profiles {path: <简历.pdf>}` 触发，从 PDF 提取全文文本，并从中解析出技能列表与项目列表。解析 MUST 在本地完成，不得将简历内容发送至任何远端服务（隐私红线）。
 
 #### Scenario: 导入一份中文技术简历
 
 - **WHEN** 对一份包含「技能清单 + 两个项目经历」的中文 PDF 简历执行导入
-- **THEN** 库中新增一条 Profile，`skills` 非空、`projects` 数量与简历中的项目小节一致，且控制台打印解析结果供人工核对
+- **THEN** 库中新增一条 Profile，`skills` 非空、`projects` 数量与简历中的项目小节一致，且响应返回解析结果（`ProfileView`）供人工核对
 
 #### Scenario: PDF 为扫描图片
 
 - **WHEN** 简历 PDF 无可提取文本层（纯扫描件）
-- **THEN** 系统报告「无法提取文本」并以非零码退出，不写库，提示用户提供文本版简历
+- **THEN** 系统返回 422「无法提取文本」，不写库，提示用户提供文本版简历
 
 ### Requirement: 人工校正入口
 
-自动解析 SHALL 允许人工校正：`pressme profile edit` 打开当前画像的 JSON 进行修改，`pressme profile show` 打印当前画像。当前画像 = 最新创建的 Profile；会话启动可显式指定 `profile_id`。校正后的画像 MUST 覆盖自动解析结果并标记 `manually_edited = true`；编辑为原地覆盖，历史面试报告因持有生成时画像快照而不受影响（见 report 规格）。
+自动解析 SHALL 允许人工校正：前端画像页提供 JSON 原地校正（经 `PATCH /api/profiles/{id}` 提交），`GET /api/profiles/current` 读取当前画像。当前画像 = 最新创建的 Profile；会话启动可显式指定 `profile_id`。校正后的画像 MUST 覆盖自动解析结果并标记 `manually_edited = true`；编辑为原地覆盖，历史面试报告因持有生成时画像快照而不受影响（见 report 规格）。
 
 #### Scenario: 修正解析错误的项目名
 

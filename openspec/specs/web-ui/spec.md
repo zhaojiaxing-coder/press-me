@@ -17,7 +17,7 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 | 状态 | 字段 | 来源 |
 |---|---|---|
 | `SessionView` | `id` / `state` / `interview_type` / `strategy` / `profile_id` / `turns[]` / `current_question?` | `GET /api/sessions/{id}` |
-| `TurnView` | `turn_index` / `question_text` / `answer_text` / `parent_turn_id` / `scores` / `decision` / `evaluation_failed` | 同上，逐轮由 SSE `done` 增量补齐 |
+| `TurnView` | `turn_index` / `question_text` / `answer_text` / `parent_turn_id` / `scores` / `decision` / `evaluation_failed` | 同上，`done` 后拉全量会话状态补齐（前端不自行拼接状态） |
 | `StreamBuffer` | 当前轮 `feedback` 文本，按 chunk 追加 | SSE `feedback` 事件 |
 | `ReportView` | `total` / `weights` / `profile_snapshot` / `dimensions[]` / `topics[]` / `turns[]` / `comments` / `suggestions[]` / `missing_turns[]` / `coverage` / `tokens` | `GET /api/sessions/{id}/report` |
 | `BankStats` | `total` / `embedded` / `excluded` / `by_topic[]` | `GET /api/bank/stats` |
@@ -30,12 +30,12 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 | 会话启动 / 恢复 / 结束 / 列表 | `POST /api/sessions`、`GET /api/sessions/{id}`、`POST /api/sessions/{id}/finish`、`GET /api/sessions` | interview-engine | 契约已定义（该规格「HTTP 接口」节）；仅 `POST /sessions` 占位 501，其余未注册 |
 | 回答提交（SSE） | `POST /api/sessions/{id}/answer` | interview-engine | 契约已定义；端点占位 501 |
 | 报告 | `GET /api/sessions/{id}/report`、`GET /api/reports`、`POST /api/sessions/{id}/report/regen` | report | 契约已定义；仅 `GET /sessions/{id}/report` 占位 501，其余未注册 |
-| 题库导入 / 排除 / 统计 | `POST /api/bank/import`、`PATCH /api/questions/{id}`、`GET /api/bank/stats`、`POST /api/bank/exclude` | question-bank | 契约已定义（该规格「HTTP 接口」节）；端点未注册 |
+| 题库导入 / 排除 / 统计 / 检索 | `POST /api/bank/import`、`PATCH /api/questions/{id}`、`GET /api/bank/stats`、`POST /api/bank/exclude`、`GET /api/questions`、`GET /api/search` | question-bank | 契约已定义（该规格「HTTP 接口」节）；file 通道与统计 / 排除 / 题目浏览 / 检索已实现，url / feishu 通道 501 |
 | 画像导入 / 校正 | `POST /api/profiles`、`PATCH /api/profiles/{id}`、`GET /api/profiles/current` | resume-profile | 契约已定义（该规格「HTTP 接口」节）；端点未注册 |
 
-> 口径原则：HTTP 契约由各归属能力规格定义（CLI 与之语义等价），本规格只依赖响应形态，不复述业务规则；新增端点时改归属规格，不改本表以外的内容。
+> 口径原则：HTTP 契约由各归属能力规格定义（CLI 只承担文件系统批量导入，与 file 通道语义等价），本规格只依赖响应形态，不复述业务规则；新增端点时改归属规格，不改本表以外的内容。
 >
-> 降级现状：未注册端点不返回 501（POST 得 405，GET 在前端构建后可能命中 SPA 回落——该行为违反「构建与交付契约」，修复见 docs/todo.md）。前端对 501 之外的「能力不可用」响应同样按「错误边界与安全」行内降级，不伪造数据。
+> 降级现状：未注册端点返回 JSON 404（已实现，smoke 有回归用例）；501 仅来自 3 个占位端点（会话创建 / 回答提交 / 报告）与未实现的导入通道（url / feishu）。前端对 501 之外的「能力不可用」响应同样按「错误边界与安全」行内降级，不伪造数据。
 
 ## Requirements
 
@@ -70,7 +70,7 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 
 `error` 事件 MUST 以行内提示呈现（含 `retryable` 语义：可重试给出「重试」按钮，不可重试提示原因），MUST NOT 清空当前会话已经渲染的内容。
 
-收到 `done` MUST 解锁输入框并渲染 `next.action`；其后到达的 `question` MUST 渲染为下一题气泡，且 MUST NOT 因 `done` 先到而被丢弃。`evaluation_failed = true` 的 `done` MUST 显示「评估缺失」标记。流异常结束且未收到 `done` 时，MUST 显示可点击的「重连」，重连走 `GET /api/sessions/{id}` 拉取全量状态，MUST NOT 丢弃已渲染轮次、MUST NOT 重复提交上一次回答。
+收到 `done` MUST 解锁输入框并渲染 `next.action`；下一题 MUST 被渲染且 MUST NOT 因 `done` 先到而丢失。客户端 MAY 在 `done` 后统一拉全量会话状态渲染下一题（现有实现即此路径，口径只由后端决定）；若增量消费 `question` 事件，MUST 渲染为下一题气泡。`evaluation_failed = true` 的 `done` MUST 显示「评估缺失」标记。流异常结束且未收到 `done` 时，MUST 显示可点击的「重连」，重连走 `GET /api/sessions/{id}` 拉取全量状态，MUST NOT 丢弃已渲染轮次、MUST NOT 重复提交上一次回答。
 
 #### Scenario: 事件被 chunk 边界截断
 
@@ -85,7 +85,7 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 #### Scenario: done 与 question 的先后
 
 - **WHEN** 一轮回答提交成功，引擎决定换题
-- **THEN** 客户端先收到 `done`（verdict + `next.action`），后收到 `question`（下一题文本）；顺序颠倒视为协议违规，客户端记录告警并按「拉全量状态」兜底
+- **THEN** 同一 answer 流先发出 `done`（verdict + `next.action`），后发出 `question`（下一题文本），服务端顺序 MUST NOT 颠倒；增量消费事件的客户端遇顺序颠倒视为协议违规，记录告警并按「拉全量状态」兜底（`done` 后统一拉全量的客户端不受顺序影响）
 
 ### Requirement: 回答输入约束
 
@@ -134,7 +134,7 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 
 ### Requirement: 题库与画像视图
 
-题库页 MUST 支持：三通道导入（本地文件 / URL / 飞书文件夹）并展示逐条导入结果（新增 N / 跳过 M / 失败原因）、题目的排除开关（可逆，带 `--source` 批量入口）、按专题的统计。
+题库页 MUST 支持：三通道导入（本地文件 / URL / 飞书文件夹）并展示逐条导入结果（新增 N / 跳过 M / 失败原因）、题目的排除开关（可逆，带按 `source` 的批量入口）、按专题的统计。
 
 画像页 MUST 支持：PDF 导入、技能与项目的结构化展示、JSON 原地校正（提交前做 schema 校验并定位到出错字段）、`manually_edited` 标记展示。无画像时 MUST 显示「通用题库模式」提示。
 

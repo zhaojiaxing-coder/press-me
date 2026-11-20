@@ -40,11 +40,11 @@
 外部 URL   ─┘         ↑ 三通道同契约，新增来源不改下游
 ```
 
-### 嵌入流（导入后自动触发，可手动 `pressme embed` 补跑）
+### 嵌入流（导入后自动触发，可经题库页嵌入入口手动补跑）
 
 ```
 Question → EmbeddingProvider.embed() → pgvector vector 列（1024 维）
-              ↑ 失败不阻塞导入：该题退化为仅 BM25 可召回，日志留痕
+              ↑ 失败不阻塞导入：该题退化为仅 BM25 可召回，记录失败原因
 ```
 
 ### 选题流（检索如何进入面试）
@@ -142,8 +142,8 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 
 | 层 | 测试方式 | 网络 |
 |---|---|---|
-| 导入解析 |  fixtures 样本文件（md/xml/HTML）→ 断言 Question 字段 | 否 |
-| 检索 | 种子题库 + mock embedding（固定向量）→ 断言两通道排序、RRF 融合、去重与降级行为 | 否 |
+| 导入解析 | fixtures 样本文件（md/xml；HTML 待 URL 通道）→ 断言 Question 字段与两层失败语义（已实现） | 否 |
+| 检索 | 候选集 + 固定 vector_scores → 断言 BM25 排序、RRF 融合、content_hash 去重与降级（已实现）；MockEmbeddingProvider 双通道用例待 embedding-provider | 否 |
 | 嵌入 | MockEmbeddingProvider（hash 派生确定性向量）→ 断言批量顺序、维度一致性校验、失败降级 | 否 |
 | 面试引擎 | MockProvider 录放 → 断言状态迁移、兜底规则（追问上限/主问题上限/不重题/耗尽收尾） | 否 |
 | 报告 | 构造 turns → 断言结构与失败轮排除 | 否 |
@@ -154,7 +154,7 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 
 > 文档层与产品层待办（不在本清单重复）见 [docs/todo.md](todo.md)。
 >
-> 题库剩余差距：飞书增量同步、外部 URL 导入、向量通道（`embedding` 已留列但无 provider）、`pressme embed` 命令、PostgreSQL/pgvector 迁移。
+> 题库剩余差距：飞书增量同步、外部 URL 导入、向量通道（`embedding` 已留列但无 provider）、嵌入触发入口（HTTP 契约待定稿）、PostgreSQL/pgvector 迁移。
 
 ## 6. 部署形态与实现状态
 

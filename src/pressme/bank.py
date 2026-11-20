@@ -32,6 +32,7 @@ class FileImport:
     added: int
     skipped: int
     failed: tuple[FailedItem, ...] = field(default_factory=tuple)
+    topic: str | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,7 @@ def _import_one(path: Path) -> FileImport:
         added=added,
         skipped=skipped,
         failed=tuple(FailedItem(where=item.where, reason=item.reason) for item in outcome.failures),
+        topic=outcome.topic,
     )
 
 
@@ -127,7 +129,7 @@ def import_path(target: str | Path) -> ImportReport:
             skipped=result.skipped,
             failed=result.failed,
             files=(result,),
-            topic=LocalFileImporter().parse(path).topic,
+            topic=result.topic,
         )
 
     if not path.is_dir():

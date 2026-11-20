@@ -30,6 +30,7 @@ _QUESTION_TAGS = {"question", "q", "item"}
 _TITLE_TAGS = ("title", "name", "stem")
 _BODY_TAGS = ("body", "content", "text", "question")
 _ANSWER_TAGS = ("answer", "a", "solution")
+_DIFFICULTIES = frozenset({"easy", "medium", "hard"})
 
 
 def _split_front_matter(text: str) -> tuple[dict[str, str], str]:
@@ -161,13 +162,22 @@ class LocalFileImporter:
                 failures.append(ParseFailure(where=where, reason="缺少 title"))
                 continue
 
+            difficulty = (node.get("difficulty") or "medium").strip()
+            if difficulty not in _DIFFICULTIES:
+                failures.append(
+                    ParseFailure(
+                        where=where, reason=f"difficulty 非法：{difficulty}（限 easy/medium/hard）"
+                    )
+                )
+                continue
+
             questions.append(
                 RawQuestion(
                     title=title,
                     body=body or title,
                     answer=answer or None,
                     topic=(node.get("topic") or topic).strip(),
-                    difficulty=(node.get("difficulty") or "medium").strip(),
+                    difficulty=difficulty,
                     tags=tuple(t.strip() for t in (node.get("tags") or "").split(",") if t.strip()),
                 )
             )

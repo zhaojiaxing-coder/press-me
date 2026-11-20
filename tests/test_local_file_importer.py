@@ -57,6 +57,25 @@ def test_xml_reports_item_level_failure_without_aborting() -> None:
     assert "缺少 title" in outcome.failures[0].reason
 
 
+def test_xml_invalid_difficulty_is_item_level_failure() -> None:
+    """difficulty 是 Domain Model 的枚举约束：非法值按条目级失败报告，不污染库。"""
+    tmp = FIXTURES / "_tmp_bad_difficulty.xml"
+    tmp.write_text(
+        '<bank topic="Redis">'
+        "<question><title>缓存穿透</title><body>布隆过滤器</body></question>"
+        '<question difficulty="expert"><title>缓存雪崩</title><body>随机过期</body></question>'
+        "</bank>",
+        encoding="utf-8",
+    )
+    try:
+        outcome = LocalFileImporter().parse(tmp)
+        assert [item.title for item in outcome.questions] == ["缓存穿透"]
+        assert len(outcome.failures) == 1
+        assert "difficulty" in outcome.failures[0].reason
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def test_markdown_without_headings_is_file_level_failure() -> None:
     with pytest.raises(ImporterError, match="未切分出任何题目"):
         LocalFileImporter().parse(FIXTURES / "empty.md")

@@ -9,11 +9,11 @@
 | 项 | 触发条件 / 判定标准 |
 |---|---|
 | 飞书同步的「删除与改题号」策略未定 | 文档被删或题号重排后，旧题是否归档/清理；当前规格只定义按 `update_time` 增量拉取。首次真实同步前必须定 |
-| `sync_state.last_update_time` 存为字符串 | `models.py` 中该列是 `String(50)`，与飞书返回的时间类型比较易错（字符串序 vs 时间序）。实现 `sync feishu` 前改为 `DateTime` 或显式存 UTC 毫秒 |
-| 状态机缺 `abandoned` / 超时态 | 会话启动后从未回答会永久停在 `questioning`；`pressme interview list` 需要能区分「进行中」与「已搁置」 |
-| `reported` 在重启后可能不可达 | 报告生成「非阻塞」在单进程内只能靠 BackgroundTasks，进程重启则停在 `finished`。需补「`finished` 超过 N 分钟未 `reported` 则重试」或改由 `report regen` 兜底并写入规格 |
+| `sync_state.last_update_time` 存为字符串 | `models.py` 中该列是 `String(50)`，与飞书返回的时间类型比较易错（字符串序 vs 时间序）。实现飞书同步前改为 `DateTime` 或显式存 UTC 毫秒 |
+| 状态机缺 `abandoned` / 超时态 | 会话启动后从未回答会永久停在 `questioning`；`GET /api/sessions`（SessionSummary）需要能区分「进行中」与「已搁置」 |
+| `reported` 在重启后可能不可达 | 报告生成「非阻塞」在单进程内只能靠 BackgroundTasks，进程重启则停在 `finished`。需补「`finished` 超过 N 分钟未 `reported` 则重试」或改由报告重试接口兜底并写入规格 |
 | 嵌入 / 飞书同步的 HTTP 契约未定稿 | CLI 收缩后这两项只剩 HTTP 入口：嵌入需要异步任务 + 进度查询，飞书同步需要增量游标与逐篇结果。两者形状随 embedding-provider / question-bank 实现时一并定稿，并回写归属规格 |
-| 向量通道与 pgvector 迁移 | `Question.embedding` 已留列但以 JSON 文本存放，检索当前恒为纯 BM25（`degraded = true`）。需 embedding-provider + `pressme embed` + pgvector 列，才谈得上「混合检索」；在此之前 README 与规格里的「BM25 + pgvector」都只是目标形态 |
+| 向量通道与 pgvector 迁移 | `Question.embedding` 已留列但以 JSON 文本存放，检索当前恒为纯 BM25（`degraded = true`）。需 embedding-provider + 嵌入触发入口 + pgvector 列，才谈得上「混合检索」；在此之前 README 与规格里的「BM25 + pgvector」都只是目标形态 |
 | 评分校准集（第 7 能力 `eval`） | 20 条人工标注回答；`temperature=0`；同输入 3 次方差 ≤0.3、决策一致；同时给出「feedback 是否升级为独立调用」的判据（≥30% 轮次被判「无信息量」则升级） |
 | Dockerfile seed 时机错误 → 容器空库 | `Dockerfile:24` seed 先于 `:26` `ENV PRESSME_DB_PATH=/data/pressme.db`：构建期写 `/app/data/`，运行期读空 VOLUME。ENV 前移或改启动时 seed；验证 `docker compose up` 后 `/api/bank/stats` total ≥ 20 |
 | 旧 SQLite 库无迁移路径 | `models.py` 改 `(content_hash, source)` 复合唯一、并新增 `excluded` / `embedding` / `embedded_at` 列后，`create_all` 不会 ALTER 旧表：旧库缺列直接报 `no such column`。提供重建指引（`rm data/pressme.db && make setup`）或迁移脚本 |
@@ -34,7 +34,7 @@
 | 前端测试口径与入口 | architecture §5 已改述现状；仍缺 IME/禁用条件用例，Makefile 无 vitest 目标、AGENTS Commands 无前端测试命令（package.json 已有 `test: vitest run`） |
 | IME 防护 Safari 时序 | `composing \|\| event.isComposing` 在 Safari 下 compositionend 先于 keydown，选字后最后一次 Enter 可能误发（静态推断，未真浏览器验证）；补 `keyCode === 229` 判断并实测 |
 | compose `env_file` 必需 | `docker-compose.yml:7` 缺 `.env` 时 `docker compose up` 直接报错，与零配置启动叙事冲突；改 `required: false` 或文档注明先 `cp .env.example .env` |
-| routes.py 体例 | docstring 仍写 3 事件（规格已 4 种）；`:44-47` 死代码 `create_app` 与 main.py 重复，删除 |
+| 导入先查后插无并发保护 | `bank.py:_import_one` 的 exists 检查与 insert 非原子：并发导入同一文件时一方 IntegrityError 回滚整文件（违反「已成功条目保持入库」）。改逐条 savepoint 或捕获 IntegrityError 记为 skipped |
 | InterviewScore 缺画像快照列 | report 规格 MUST 记录 `profile_snapshot`，`models.py` 只有 weights_json 无处存快照；加列（JSON 串）并同步重建测试库 |
 
 ## P3（产品扩展，暂不做）

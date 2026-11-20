@@ -20,7 +20,7 @@
 | tags | 文本列表 | 可空；细分标签，如 `["索引","事务"]` |
 | content_hash | 文本 | 非空；`SHA-256(UTF-8(title + "\n" + body))`，用于增量导入去重。所有导入通道与 seed 脚本 MUST 使用同一拼接规范，否则跨通道去重失效。唯一约束为 `(content_hash, source)`——同一道题来自 md 与飞书时各存一条，检索按 `content_hash` 去重；若只对 `content_hash` 建唯一索引，「多源同题去重」这条检索需求将永不触发 |
 | excluded | 布尔 | 缺省 `false`；为 `true` 的题 MUST NOT 参与检索与选题（如 HR/行为面语料），标记可逆、不删数据 |
-| embedding | 向量（默认 1024 维） | 可空；pgvector 存储，维度契约见 embedding-provider 规格；由 `pressme embed` 或导入后自动生成；为空的题仅参与 BM25 通道 |
+| embedding | 向量（默认 1024 维） | 可空；目标为 pgvector 存储（维度契约见 embedding-provider 规格），骨架期暂以 JSON 文本列存放（见 architecture §6）；由嵌入触发入口（HTTP）或导入后自动生成；为空的题仅参与 BM25 通道 |
 | embedded_at | 时间戳 | 可空；嵌入完成时间，用于断点续嵌与增量判定 |
 | created_at / updated_at | 时间戳 | 自动维护 |
 
@@ -29,6 +29,8 @@
 ### Requirement: 统一题目 schema 与存储
 
 系统 SHALL 使用单一 PostgreSQL 库存储全部导入的题目（本地开发由 Docker Compose 提供，连接串可配置）。所有导入通道 MUST 产出同一 schema 的记录，禁止各通道私有存储格式。
+
+**现状**：骨架期为 SQLite + 纯 BM25（向量通道待 embedding-provider 落地）；PostgreSQL/pgvector 是目标契约，迁移路径见 `docs/architecture.md` §6 与 `docs/todo.md`。下列场景描述目标行为。
 
 #### Scenario: 首次导入后题目可检索
 
@@ -42,7 +44,7 @@
 
 ### Requirement: 本地文件导入
 
-`pressme import <路径>` SHALL 支持导入单个文件或整个目录（目录递归，仅取 `.md` / `.xml`），对应作者现有的 md/xml 双格式语料。CLI 只承担文件系统批量入口，其余能力一律经 HTTP。导入器 MUST 按文件内既有结构切分题目：md 按「标题层级 + 问题句式」识别题边界，xml 按既有题库标签切分。专题名声明约定：YAML front matter 的 `topic` 字段优先，其次文件首个一级标题，均无时取文件名（去扩展名）。失败分两层：**文件级失败**（文件不可读、格式非法、切分不出任何题目）SHALL 中断该文件导入并报告，不写任何数据；**条目级失败**（文件可解析但个别题目切分/校验失败）不中断整批，已成功条目保持入库，失败条目逐条报告原因（见「HTTP 接口」的 `failed[]`）。
+`pressme import <路径>` SHALL 支持导入单个文件或整个目录（目录递归，仅取 `.md` / `.xml`），对应作者现有的 md/xml 双格式语料。CLI 只承担文件系统批量入口，其余能力一律经 HTTP。导入器 MUST 按文件内既有结构切分题目：md 以标题层级为题边界（二级及以下标题各为一题，不做问题句式过滤；混入的非问题标题用排除标记剔除），xml 按既有题库标签切分。专题名声明约定：YAML front matter 的 `topic` 字段优先，其次文件首个一级标题，均无时取文件名（去扩展名）。失败分两层：**文件级失败**（文件不可读、格式非法、切分不出任何题目）SHALL 中断该文件导入并报告，不写任何数据；**条目级失败**（文件可解析但个别题目切分/校验失败）不中断整批，已成功条目保持入库，失败条目逐条报告原因（见「HTTP 接口」的 `failed[]`）。
 
 #### Scenario: 导入 md 题库
 
@@ -61,7 +63,7 @@
 
 ### Requirement: 飞书文档同步
 
-`pressme sync feishu --folder <token>` SHALL 增量拉取指定飞书文件夹下的在线文档并转为题目。同步 MUST 以文档的 `update_time` 为增量游标：仅重新解析自上次同步后更新过的文档，未变化的文档 MUST NOT 重复消耗 API 配额。同步器 SHALL 记录每个文档的 token 与上次同步时间到本地 `sync_state` 表。
+飞书同步 SHALL 经 `POST /api/bank/import {channel: "feishu", target: <文件夹 token>}` 触发，增量拉取指定飞书文件夹下的在线文档并转为题目（请求/响应形状随实现定稿，见 `docs/todo.md`）。同步 MUST 以文档的 `update_time` 为增量游标：仅重新解析自上次同步后更新过的文档，未变化的文档 MUST NOT 重复消耗 API 配额。同步器 SHALL 记录每个文档的 token 与上次同步时间到本地 `sync_state` 表。
 
 #### Scenario: 首次全量同步
 
@@ -76,11 +78,11 @@
 #### Scenario: 飞书凭证缺失
 
 - **WHEN** 未配置飞书应用凭证时执行同步
-- **THEN** 系统以非零码退出并提示需要哪些环境变量，不产生部分导入
+- **THEN** 系统返回错误并提示需要哪些环境变量，不产生部分导入
 
 ### Requirement: 外部 URL 导入
 
-`pressme import url <地址>` SHALL 一次性抓取外部八股文页面，解析题目后入库。该导入 MUST 是离线一次性行为：导入完成后系统不保留对该 URL 的定时访问。抓取 MUST 尊重目标站点的 `robots.txt` 与基本礼貌延迟（同域请求间隔 ≥ 2 秒），并 MUST 设置请求超时（默认 15 秒），超时按导入失败处理并报告原因。
+URL 导入 SHALL 经 `POST /api/bank/import {channel: "url", target: <地址>}` 触发，一次性抓取外部八股文页面，解析题目后入库。该导入 MUST 是离线一次性行为：导入完成后系统不保留对该 URL 的定时访问。抓取 MUST 尊重目标站点的 `robots.txt` 与基本礼貌延迟（同域请求间隔 ≥ 2 秒），并 MUST 设置请求超时（默认 15 秒），超时按导入失败处理并报告原因。
 
 #### Scenario: 导入一个题库网页
 
@@ -89,7 +91,7 @@
 
 ### Requirement: 题目排除标记
 
-系统 SHALL 支持把已入库题目标记为排除（`excluded = true`）：单条经 `PATCH /api/questions/{id}`（界面为开关），批量经 `POST /api/bank/exclude` 的 `source` 字段（覆盖整篇文档）。排除标记用于「同步全量语料但部分内容不参与出题」的场景（如飞书文件夹中的 HR/行为面文档，见 project.md 范围边界）。检索接口与出题策略 MUST 过滤 `excluded = true` 的题目；排除 MUST 可逆，不删除数据。
+系统 SHALL 支持把已入库题目标记为排除（`excluded = true`）：单条经 `PATCH /api/questions/{id}`（界面为开关），批量经 `POST /api/bank/exclude`（`source` 覆盖整篇文档，`ids` 指定集合；`excluded` 缺省 `true`，传 `false` 即批量恢复）。排除标记用于「同步全量语料但部分内容不参与出题」的场景（如飞书文件夹中的 HR/行为面文档，见 project.md 范围边界）。检索接口与出题策略 MUST 过滤 `excluded = true` 的题目；排除 MUST 可逆，不删除数据。
 
 #### Scenario: 排除整篇 HR 面文档
 
@@ -101,11 +103,16 @@
 - **WHEN** 对已排除的题执行 include
 - **THEN** 该题重新参与检索与选题
 
+#### Scenario: 批量恢复整篇文档
+
+- **WHEN** 对按 `source` 批量排除过的文档以 `excluded = false` 批量恢复
+- **THEN** 该来源下全部题目重新参与检索与选题
+
 ### Requirement: 混合检索接口
 
 系统 SHALL 提供 BM25 与向量双通道检索，并以 RRF（Reciprocal Rank Fusion）融合结果：输入查询词与可选 topic 过滤，返回按融合分排序的题目列表（默认 top 20）。
 
-- BM25 通道 MUST 在题目标题、正文、答案、标签四字段上建索引；切词方案 MUST 确定且索引与查询一致：中文按字符 bigram，ASCII 连续字母/数字按词切分（零外部依赖，不引入分词库）；
+- BM25 通道 MUST 在题目标题、正文、答案、标签四字段上建索引；切词方案 MUST 确定且索引与查询一致：中文按字符 bigram（单字退化为 unigram），ASCII 连续字母/数字及 `_+#` 按词切分（保留 C++/C# 等整词；零外部依赖，不引入分词库）；
 - 向量通道 MUST 对 `title + body + answer` 拼接文本的嵌入做 pgvector 余弦相似度检索；
 - 两通道 MUST 各取 top 50 候选后按 `score(d) = Σ 1/(k + rank_i(d))`（k=60）融合；
 - 两通道 MUST 过滤 `excluded = true` 的题目；
@@ -124,7 +131,7 @@
 #### Scenario: 嵌入缺失或服务不可用时的降级
 
 - **WHEN** 题目尚未嵌入（`embedding` 为空）或嵌入服务当前不可用
-- **THEN** 检索自动退化为纯 BM25 通道，结果可用且不报错，降级 MUST 在日志中留痕
+- **THEN** 检索自动退化为纯 BM25 通道，结果可用且不报错，降级 MUST 在响应 `notes[]` 留痕（`SearchResult.notes`）
 
 #### Scenario: 空库检索
 
@@ -133,13 +140,13 @@
 
 ### Requirement: 题目嵌入
 
-系统 SHALL 提供嵌入触发入口（经 HTTP，由题库页发起）：默认仅处理 `embedding` 为空的题目（增量嵌入），全量重嵌需显式勾选。触发为异步任务并回传进度；具体请求与响应形状随 embedding-provider 一并定稿（见 `docs/todo.md`）。三个导入通道成功入库新题后，MUST 自动对新题触发嵌入（自动嵌入可通过配置关闭，退化为仅手动命令）。
+系统 SHALL 提供嵌入触发入口（经 HTTP，由题库页发起）：默认仅处理 `embedding` 为空的题目（增量嵌入），全量重嵌需显式勾选。触发为异步任务并回传进度；具体请求与响应形状随 embedding-provider 一并定稿（见 `docs/todo.md`）。三个导入通道成功入库新题后，MUST 自动对新题触发嵌入（自动嵌入可通过配置关闭，退化为仅手动触发）。
 
 嵌入 MUST 通过 embedding-provider 规格定义的 `EmbeddingProvider` 协议完成。向量维度 MUST 与 pgvector 列宽一致（默认 DashScope `text-embedding-v3`，1024 维）；不一致时 MUST 报错并提示处理路径，禁止静默截断或填充。单条嵌入失败 MUST NOT 阻塞整批：记录失败原因，该题退化为仅 BM25 可召回。
 
 #### Scenario: 增量嵌入
 
-- **WHEN** 库中 100 题已嵌入、20 题未嵌入时执行 `pressme embed`
+- **WHEN** 库中 100 题已嵌入、20 题未嵌入时经嵌入入口触发增量嵌入
 - **THEN** 仅对 20 题调用嵌入 API，输出「跳过 100 / 新增嵌入 20 / 失败 N」
 
 #### Scenario: 导入后自动嵌入
@@ -150,7 +157,7 @@
 #### Scenario: 嵌入 API 失败
 
 - **WHEN** 嵌入过程中 API 返回错误（配额耗尽或网络故障）
-- **THEN** 已成功的嵌入保留，失败题目标记为未嵌入并输出失败原因；命令以非零码退出，但题目数据不丢失、不损坏
+- **THEN** 已成功的嵌入保留，失败题目标记为未嵌入并输出失败原因；任务报告失败条数与原因，但题目数据不丢失、不损坏
 
 ### Requirement: 语料与代码分离
 
@@ -171,7 +178,7 @@ CLI 只保留文件系统批量导入：`pressme import <文件|目录>` ≡ `PO
 | GET | `/api/bank/stats` | — | `{total, embedded, excluded, by_topic[{topic, count}]}` |
 | GET | `/api/questions` | query: `topic?`, `q?`, `limit=20` | `QuestionView[]`（`q` 为题面子串过滤，匹配 title/body，非混合检索入口；混合检索供引擎内部选题使用） |
 | PATCH | `/api/questions/{id}` | `{excluded: bool}` | `QuestionView` |
-| POST | `/api/bank/exclude` | `{source?: str, ids?: int[]}` | `{affected: int}` |
+| POST | `/api/bank/exclude` | `{source?: str, ids?: int[], excluded?: bool}` | `{affected: int}`（`excluded` 缺省 `true`，`false` 为批量恢复；`source` 与 `ids` 同时给出时取交集；两者都不给 → 400） |
 | GET | `/api/search` | query: `q`（必填）、`topic?`、`limit=20` | `SearchResult`（见下） |
 
 ```
