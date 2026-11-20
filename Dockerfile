@@ -22,7 +22,11 @@ COPY data/samples ./data/samples
 COPY --from=web /out ./src/pressme/web/dist
 
 # 不在构建期 seed：构建期写的是 /app/data，运行期读的是 /data 卷，会得到空库
-RUN pip install --no-cache-dir .
+# 索引与超时可覆盖：国内网络直连 PyPI 常超时，构建时传
+#   --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG PIP_TIMEOUT=120
+RUN pip install --no-cache-dir --timeout "${PIP_TIMEOUT}" -i "${PIP_INDEX_URL}" .
 
 EXPOSE 8000
 

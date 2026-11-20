@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pytest
+from sqlalchemy import text
+
 from pressme.db import session_scope
 from pressme.models import Question
 from pressme.retrieve.pgvector import score, to_literal
@@ -69,3 +72,19 @@ def test_skips_rows_without_embedding(temp_db: None) -> None:
         )
     with session_scope() as session:
         assert score(session, BASE, limit=10) == {}
+
+
+def test_enables_iterative_scan(temp_db: None) -> None:
+    """过滤 + HNSW 必须先取候选后过滤：不开 iterative scan 会整批滤空（实测 recall 0%）。
+
+    守卫方式：调用后看会话里的 GUC 是否真的改了——删掉 `_prepare` 即翻红。
+    """
+    with session_scope() as session:
+        supported = session.execute(
+            text("SELECT 1 FROM pg_settings WHERE name = 'hnsw.iterative_scan'")
+        ).scalar()
+        if not supported:
+            pytest.skip("当前 pgvector < 0.8，无 iterative scan")
+
+        score(session, BASE, limit=10)
+        assert session.execute(text("SHOW hnsw.iterative_scan")).scalar() == "relaxed_order"

@@ -1,4 +1,4 @@
-.PHONY: setup test lint pg-up pg-down serve web web-dev web-check web-test wheel-check ci reset-db clean
+.PHONY: setup test lint pg-up pg-down serve web web-dev web-check web-test wheel-check bench-recall bench-vector ci reset-db clean
 
 setup:
 	python3.12 -m venv .venv
@@ -51,6 +51,13 @@ web-test:
 # 打包自检：wheel 必须带上默认 rubric 等资源（仓库内测试看不出这个缺口）
 wheel-check:
 	.venv/bin/python scripts/check_wheel.py
+
+# 向量通道的两条证据：延迟（1 万条量级）与召回（ANN vs 精确，含过滤场景）
+bench-vector:
+	.venv/bin/python scripts/bench_vector.py
+
+bench-recall:
+	.venv/bin/python scripts/bench_hnsw_recall.py
 
 # 提交前全绿：后端 + 前端 + 打包。CI 与本地共用同一条命令
 ci: lint test web-check web-test wheel-check

@@ -45,7 +45,8 @@
 
 ```
 Question → EmbeddingProvider.embed() → pgvector vector 列（1024 维）
-              ↑ 失败不阻塞导入：该题退化为仅 BM25 可召回，记录失败原因
+              ↑ 失败不阻塞导入：该题退化为仅 BM25 可召回，记录 failed[] 原因
+              入口：POST /api/bank/embed → 202 {job_id,total} → GET /api/bank/jobs/{id}
 ```
 
 ### 选题流（检索如何进入面试）
@@ -54,8 +55,13 @@ Question → EmbeddingProvider.embed() → pgvector vector 列（1024 维）
 Profile.skills ─┐
 查询上下文 ─────┼→ retrieve/hybrid.py → 候选题（top 20）→ strategies 消费
                 │   BM25 ∥ pgvector 向量 → RRF 融合 → content_hash 去重
-                └
+                └   查询词现场嵌入；库中无向量或嵌入失败才降级纯 BM25
 ```
+
+`retrieve/pgvector.py` 的两条实测结论（`make bench-recall`，合成分簇数据 1 万条 × 1024 维，
+20 条探针，recall@20）：无过滤 `ef_search=40` 召回 100%、2.5ms（精确顺序扫描 13.4ms）；
+带 1% 选择性 `topic` 过滤时，HNSW 事后过滤召回归 **0%**（候选被过滤条件滤空），
+`hnsw.iterative_scan=relaxed_order` 回到 100%、6.8ms —— 代码里一律开启，低版本 pgvector 自动跳过。
 
 ### 面试流（在线，流式）
 
@@ -96,7 +102,7 @@ src/pressme/
 │   ├── dashscope.py       #   默认实现
 │   ├── ollama.py          #   本地实现
 │   └── mock.py            #   录放 mock（测试用）
-├── embedding/             # seam：EmbeddingProvider（随 provider 落地建包）
+├── embedding/             # seam：EmbeddingProvider（base 协议/注册表 + dashscope/ollama/mock）
 │   ├── base.py            #   协议 + 注册表
 │   ├── dashscope.py       #   默认实现（text-embedding-v3，1024 维）
 │   ├── ollama.py          #   本地实现
@@ -160,8 +166,8 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 | 层 | 测试方式 | 网络 |
 |---|---|---|
 | 导入解析 | fixtures 样本文件（md/xml；HTML 待 URL 通道）→ 断言 Question 字段与两层失败语义（已实现） | 否 |
-| 检索 | 候选集 + 固定 vector_scores → 断言 BM25 排序、RRF 融合、content_hash 去重与降级（已实现）；MockEmbeddingProvider 双通道用例待 embedding-provider | 否 |
-| 嵌入 | MockEmbeddingProvider（hash 派生确定性向量）→ 断言批量顺序、维度一致性校验、失败降级 | 否 |
+| 检索 | 候选集 + 固定 vector_scores → 断言 BM25 排序、RRF 融合、content_hash 去重与降级；查询词嵌入走 MockEmbeddingProvider 的双通道用例已实现 | 否 |
+| 嵌入 | MockEmbeddingProvider（hash 派生确定性向量）→ 断言批量顺序、维度一致性校验、重试与逐条降级、任务 202→done 轮询、维度不符不破坏已有向量 | 否 |
 | 面试引擎 | MockProvider 录放 → 断言状态迁移、兜底规则（追问上限/主问题上限/不重题/耗尽收尾） | 否 |
 | 报告 | 构造 turns → 断言结构与失败轮排除 | 否 |
 | API | FastAPI TestClient + mock provider | 否 |
@@ -171,7 +177,7 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 
 > 文档层与产品层待办（不在本清单重复）见 [docs/todo.md](todo.md)。
 >
-> 题库剩余差距：飞书增量同步与外部 URL 导入；向量通道已实现（`retrieve/pgvector.py`，`<=>` + HNSW 索引 + RRF 融合，1 万条实测 0.5ms），但缺 EmbeddingProvider 产出 query 向量；嵌入触发入口契约已定稿（202 + `GET /api/bank/jobs/{id}`）。
+> 题库剩余差距：飞书增量同步与外部 URL 导入。向量通道与嵌入已全链路打通（`retrieve/pgvector.py` 的 `<=>` + HNSW，1 万条实测 0.5ms；`embedding/` 的 DashScope / Ollama / mock 三实现；`POST /api/bank/embed` 202 + `GET /api/bank/jobs/{id}` 轮询；导入后自动嵌入；`bank.search` 现场嵌入查询词）；召回已实测并据此开了 iterative scan，剩余是真实语料复测（见 todo）。
 
 ## 6. 部署形态与实现状态
 
@@ -185,3 +191,4 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 - ~~CLI 命令树~~ 已收缩为单一职责：只保留 `pressme import <文件|目录>`（文件系统批量，前端做不到）与 `version`；统计/检索/排除/面试/报告一律走 HTTP 与工作台，不再维护第二套入口；
 - ~~`max_turns` 更名 `max_questions`、`InterviewScore` 四固定列改 JSON~~ 已收口：配置字段与模型均跟随 `config/rubric.yaml`（扩展点 #5 的「改配置零代码」由此成立）。
 - ~~前端骨架页未挂载、`GET /` 404~~ 已收口：`frontend/`（Vue 3 + TS）构建产物由 FastAPI 挂载，未构建时 `/` 返回提示页，深链回落与 `/api` 优先级均有回归用例；骨架页已删除。
+- ~~Docker 链未实测~~ 已实测（2026-11-20，本机 Docker Desktop）：`docker build` → 独立 bridge 网络内起 PG + API → `/api/health` 200、`/api/bank/stats` total=20（启动 seed 生效）、`/api/meta` 可读、`/` 返回 index.html 且 `/assets/*.js` 200（114 KB）、深链 `/bank` 200、未注册 `/api/nope` 为 JSON 404；嵌入链路 202 → 轮询 `done`（mock provider，20/20）；无 Key 时全量重嵌落 `state=failed` 且逐条给出原因，已有向量未被破坏。构建期 `pip install` 走 `PIP_INDEX_URL` / `PIP_TIMEOUT` 构建参数（直连 PyPI 在本机会 read timeout）。

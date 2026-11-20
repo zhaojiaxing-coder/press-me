@@ -8,11 +8,10 @@
 
 | 项 | 阻塞条件 / 判定标准 |
 |---|---|
-| EmbeddingProvider 未实现 | 向量通道与 `<=>` 查询已就位，但没有任何东西产出 query 向量：需 DashScope/Ollama 实现 + `POST /api/bank/embed`（202 + `GET /api/bank/jobs/{id}` 已在规格定稿）。这是「混合检索」目前唯一的缺口 |
-| HNSW 参数与召回验证 | 索引已建（`vector_cosine_ops`），1 万条实测 0.5ms；但 ANN 是近似检索：需用 20 条标注查询对比「索引 vs `enable_indexscan=off`」的结果重合率，再定 `hnsw.ef_search`。`WHERE excluded/topic` 与 ANN 组合会掉召回，必要时改用 iterative scan |
+| 飞书 / URL 导入通道 | 本地 md/xml 通道已通；另两条通道仍是 501。`IngestImporter` 协议与注册表已就位（`bank/ingest/base`），实现一个 importer + 注册即可，检索侧零修改。飞书走 202 + job（与嵌入共用 `GET /api/bank/jobs/{id}`） |
+| HNSW 召回验证（真实语料复测） | 合成**分簇**数据 1 万条上的对照已跑完（`make bench-recall`）：无过滤 ef_search=40 召回 100%、2.5ms（精确顺序扫描 13.4ms）；带 1% 选择性过滤时事后过滤召回 **0%**，`hnsw.iterative_scan=relaxed_order` 回到 100%（6.8ms），已写进 `retrieve/pgvector.py`。剩余：真实题目语料分布更「糊」，需入库 ≥ 2000 条真实题后复跑同一脚本，确认 ef_search=40 仍够；不足再抬 ef_search（代价是延迟线性增加） |
 | 画像页 JSON 原地校正 | 依赖 `/api/profiles`（PDF 解析 + PATCH）。API 未实现前只能读不能改，属 resume-profile 能力范围 |
 | 评分校准集（第 7 能力 `eval`） | 依赖真实 LLM 调用：20 条人工标注回答、`temperature=0`、同输入 3 次方差 ≤0.3、决策一致；同时给出「feedback 是否升级为独立调用」的判据（≥30% 轮次被判「无信息量」则升级） |
-| Docker 未实测 | `make ci` 已覆盖 wheel 自检，但「构建镜像 → 起容器 → `/api/bank/stats` total ≥ 20 → `/api/meta` 可读」这条链仍未在本机跑过（docker daemon 未启动）。需在有 docker 的机器上补一次并记结果 |
 
 ## P2
 
@@ -22,6 +21,7 @@
 | 前端组件级用例 | 纯函数层已覆盖（SSE 分帧 5 条、输入判定 11 条）；仍缺「报告页渲染缺失轮 / 会话页追问缩进」这类组件级断言，需要 `@vue/test-utils` |
 | README 缺演示物 | 无对话截图 / GIF。属素材问题，需要真实会话跑通后截一张 |
 | 单场费用提示 | token 用量已记入 Turn 与报告；仍缺硬上限与超额告警，依赖引擎落地 |
+| 查询嵌入的重复调用 | `bank.search` 每次请求现场嵌入查询词（一次 API 调用）；前端若做「输入即搜」会放大成倍成本。需要短 TTL 缓存（同串复用）或按需触发。当前调用方只有题库页手工检索，暂不构成问题 |
 | 结构重组（域优先能力包） | 目标结构与依赖规则见 architecture §4；分期 P1–P3、结构守护测试与验收见 `openspec/changes/restructure-domain-packages/`。与另一会话协调窗口执行，每期独立过 `make ci` |
 
 ## P3（产品扩展，暂不做）

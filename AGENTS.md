@@ -21,6 +21,10 @@ make ci                                           # ruff + mypy + pytest + vue-t
 make pg-up                                        # docker 拉起 pgvector/pgvector:pg16
 make reset-db                                     # 重建 schema + 灌示例题
 
+# 向量通道的两条证据（改索引参数 / 改检索前先跑，别凭印象）
+make bench-vector                                 # 1 万条延迟：HNSW vs 顺序扫描
+make bench-recall                                 # 召回：ANN vs 精确，含 1% 选择性过滤
+
 # 语料导入（CLI 的唯一职责：文件系统批量；其余操作走 HTTP 与前端）
 .venv/bin/pressme import tests/fixtures/    # 文件或目录（递归），按 content_hash 去重
 
@@ -42,7 +46,7 @@ Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL 16 / pgvector（HNSW
 
 ## 行为契约
 
-现行规格：`openspec/specs/`（7 能力，SHALL/WHEN-THEN 写法）。动手前读对应能力规格与 `docs/architecture.md` 的扩展点表。规格阶段已完成，实现顺序：question-bank（存储已是 PostgreSQL 16 + pgvector 单栈，剩 EmbeddingProvider 与飞书/URL 通道）→ llm-provider → embedding-provider → interview-engine → resume-profile → report → web-ui。骨架与目标形态的差距清单见 `docs/architecture.md` §6。
+现行规格：`openspec/specs/`（7 能力，SHALL/WHEN-THEN 写法）。动手前读对应能力规格与 `docs/architecture.md` 的扩展点表。规格阶段已完成，实现顺序：question-bank（存储与嵌入已落地：PostgreSQL 16 + pgvector 单栈、EmbeddingProvider 三实现、异步嵌入入口；剩飞书 / URL 通道）→ llm-provider → interview-engine → resume-profile → report → web-ui。骨架与目标形态的差距清单见 `docs/architecture.md` §6。
 
 ## ✅ Always
 
