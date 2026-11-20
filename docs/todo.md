@@ -15,9 +15,9 @@
 | 嵌入 / 飞书同步的 HTTP 契约未定稿 | CLI 收缩后这两项只剩 HTTP 入口：嵌入需要异步任务 + 进度查询，飞书同步需要增量游标与逐篇结果。两者形状随 embedding-provider / question-bank 实现时一并定稿，并回写归属规格 |
 | 向量通道与 pgvector 迁移 | `Question.embedding` 已留列但以 JSON 文本存放，检索当前恒为纯 BM25（`degraded = true`）。需 embedding-provider + 嵌入触发入口 + pgvector 列，才谈得上「混合检索」；在此之前 README 与规格里的「BM25 + pgvector」都只是目标形态 |
 | 评分校准集（第 7 能力 `eval`） | 20 条人工标注回答；`temperature=0`；同输入 3 次方差 ≤0.3、决策一致；同时给出「feedback 是否升级为独立调用」的判据（≥30% 轮次被判「无信息量」则升级） |
-| Docker 构建与启动期 seed 未实测 | `Dockerfile` 已改：构建期不再 seed，启动时 `python scripts/seed_samples.py && exec uvicorn`（幂等）。本机 docker daemon 未启动，无法验证「构建 → 起容器 → `GET /api/bank/stats` total ≥ 20」这条链，需在有 docker 的机器上补一次 |
+| Docker 构建与启动期 seed 未实测 | `Dockerfile` 已改：构建期不再 seed，启动时 `python scripts/seed_samples.py && exec uvicorn`（幂等）。本机 docker daemon 未启动，无法验证「构建 → 起容器 → `GET /api/bank/stats` total ≥ 20」这条链，需在有 docker 的机器上补一次（连同 `/api/meta` 的 rubric CWD 路径修复一起验证） |
 | 旧库无自动迁移 | 结构变更（复合唯一键、新增列）只能靠 `make reset-db` 重建，会丢已导入语料。PostgreSQL 迁移时应一并引入 Alembic 或手写迁移脚本 |
-| 画像页 JSON 校正未实现 | 报告综合评语、均分脚注、分制随 rubric、题库排除开关均已补；剩画像 JSON 原地校正，依赖 `/api/profiles` 落地 |
+| 画像页 JSON 校正未实现 | 报告综合评语、均分脚注、分制随 rubric、题库逐行排除开关与按 source 批量入口均已补；剩画像 JSON 原地校正，依赖 `/api/profiles` 落地 |
 
 ## P2
 
@@ -32,6 +32,8 @@
 | IME 防护 Safari 时序 | `composing \|\| event.isComposing` 在 Safari 下 compositionend 先于 keydown，选字后最后一次 Enter 可能误发（静态推断，未真浏览器验证）；补 `keyCode === 229` 判断并实测 |
 | compose `env_file` 必需 | `docker-compose.yml:7` 缺 `.env` 时 `docker compose up` 直接报错，与零配置启动叙事冲突；改 `required: false` 或文档注明先 `cp .env.example .env` |
 | 导入先查后插无并发保护 | `bank.py:_import_one` 的 exists 检查与 insert 非原子：并发导入同一文件时一方 IntegrityError 回滚整文件（违反「已成功条目保持入库」）。改逐条 savepoint 或捕获 IntegrityError 记为 skipped |
+| ReportView 雷达分制竞态与措辞 | meta 晚于报告到达时 `scaleMax` 更新不触发重绘（缺 `watch(scaleMax)`）；脚注「分制 X 分制」措辞重复。默认 5 分制无可见影响，改分制后暴露 |
+| reset-db 忽略 DB_PATH 覆盖 | `Makefile` reset-db 写死 `data/pressme.db`；应读 `PRESSME_DB_PATH`（缺省同值），否则自定义库路径时重置错库 |
 
 ## P3（产品扩展，暂不做）
 

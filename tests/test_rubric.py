@@ -1,0 +1,51 @@
+"""rubric 配置加载：路径解析与校验。"""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from pressme.rubric import RubricError, load
+
+_MINIMAL = """\
+version: "test"
+dimensions:
+  - key: correctness
+    display: 准确性
+    weight: 1.0
+scoring:
+  scale_min: 1
+  scale_max: 10
+thresholds:
+  weak: 3.0
+  strong: 4.0
+  min_samples: 3
+"""
+
+
+def test_load_resolves_config_from_cwd(monkeypatch: pytest.MonkeyPatch) -> None:
+    """wheel 安装后包相对路径失效：CWD 下的 config/ 必须优先命中。"""
+    with tempfile.TemporaryDirectory() as raw:
+        root = Path(raw)
+        (root / "config").mkdir()
+        (root / "config" / "rubric.yaml").write_text(_MINIMAL, encoding="utf-8")
+        monkeypatch.chdir(root)
+        load.cache_clear()
+        try:
+            assert load().scale_max == 10
+        finally:
+            load.cache_clear()
+
+
+def test_load_rejects_inverted_thresholds() -> None:
+    with tempfile.TemporaryDirectory() as raw:
+        bad = Path(raw) / "bad.yaml"
+        bad.write_text(
+            "dimensions:\n  - key: a\nscoring:\n  scale_min: 1\n  scale_max: 5\n"
+            "thresholds:\n  weak: 4.5\n  strong: 3.0\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(RubricError, match="weak"):
+            load(str(bad))

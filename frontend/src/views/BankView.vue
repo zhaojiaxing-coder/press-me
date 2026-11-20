@@ -58,6 +58,32 @@ async function toggleExcluded(item: QuestionView): Promise<void> {
   }
 }
 
+const batchSource = ref('')
+const batchBusy = ref(false)
+const batchError = ref<string | null>(null)
+const batchNotice = ref<string | null>(null)
+
+async function runBatch(excluded: boolean): Promise<void> {
+  const source = batchSource.value.trim()
+  if (!source || batchBusy.value) return
+
+  batchBusy.value = true
+  batchError.value = null
+  batchNotice.value = null
+  try {
+    const res = await api<{ affected: number }>('/bank/exclude', {
+      method: 'POST',
+      body: JSON.stringify({ source, excluded }),
+    })
+    batchNotice.value = `已${excluded ? '排除' : '恢复'} ${res.affected} 条（来源：${source}）`
+    await Promise.all([refreshStats(), refreshList()])
+  } catch (err) {
+    batchError.value = err instanceof ApiError ? err.message : String(err)
+  } finally {
+    batchBusy.value = false
+  }
+}
+
 onMounted(() => {
   void refreshStats()
   void refreshList()
@@ -127,6 +153,29 @@ onMounted(() => {
           </li>
         </ul>
       </div>
+    </div>
+
+    <div class="card" style="margin-top: 14px">
+      <div class="card-title">按来源批量排除 / 恢复</div>
+      <div class="row">
+        <input
+          v-model="batchSource"
+          placeholder="来源标识，如 local:jvm 或 feishu:<doc_token>"
+          style="flex: 1; min-width: 260px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px"
+          @keydown.enter="runBatch(true)"
+        />
+        <button class="btn ghost" :disabled="batchBusy || !batchSource.trim()" @click="runBatch(true)">
+          排除该来源
+        </button>
+        <button class="btn ghost" :disabled="batchBusy || !batchSource.trim()" @click="runBatch(false)">
+          恢复该来源
+        </button>
+      </div>
+      <p class="muted" style="margin-top: 10px; font-size: 12px">
+        覆盖整篇文档（如 HR 面语料）；可逆、不删数据（question-bank 规格「题目排除标记」）。
+      </p>
+      <div v-if="batchError" class="notice error" style="margin-top: 10px">{{ batchError }}</div>
+      <div v-if="batchNotice" class="notice info" style="margin-top: 10px">{{ batchNotice }}</div>
     </div>
 
     <div v-if="listError" class="notice error" style="margin-top: 14px">{{ listError }}</div>

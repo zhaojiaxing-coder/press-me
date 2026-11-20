@@ -148,7 +148,10 @@ def get_meta() -> MetaModel:
 
     这些值只允许后端下发，前端不得硬编码（否则改配置就得重新构建）。
     """
-    config = rubric.load()
+    try:
+        config = rubric.load()
+    except rubric.RubricError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     return MetaModel(
         max_answer_chars=settings.max_answer_chars,
         max_questions=settings.max_questions,

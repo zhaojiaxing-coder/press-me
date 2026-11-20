@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from typing import NoReturn
+
+import pytest
 from fastapi.testclient import TestClient
 
+from pressme import rubric
 from pressme.api.main import app
 from pressme.config import settings
-from pressme.rubric import load
+from pressme.rubric import RubricError, load
 
 
 def test_meta_exposes_runtime_contract() -> None:
@@ -30,3 +34,13 @@ def test_rubric_thresholds_loaded_from_yaml() -> None:
     assert config.scale_min < config.scale_max
     assert config.scale_min <= config.weak < config.strong <= config.scale_max
     assert config.min_samples >= 1
+
+
+def test_meta_reports_rubric_error_as_http_detail(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(path: str | None = None) -> NoReturn:
+        raise RubricError("rubric 配置缺失")
+
+    monkeypatch.setattr(rubric, "load", broken)
+    resp = TestClient(app).get("/api/meta")
+    assert resp.status_code == 500
+    assert "rubric 配置缺失" in resp.json()["detail"]

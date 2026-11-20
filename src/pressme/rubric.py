@@ -78,7 +78,13 @@ def _parse_dimensions(raw: Any) -> tuple[Dimension, ...]:
 @lru_cache(maxsize=4)
 def load(path: str | None = None) -> Rubric:
     """读取并校验 rubric 配置。缓存按路径，改配置后需重启进程。"""
-    target = Path(path) if path else DEFAULT_PATH
+    if path:
+        target = Path(path)
+    else:
+        # CWD 优先：Docker WORKDIR /app 与开发态仓库根都有 config/；
+        # wheel 只打包 src/pressme，pip 安装后包相对路径找不到 config
+        cwd_candidate = Path("config/rubric.yaml")
+        target = cwd_candidate if cwd_candidate.is_file() else DEFAULT_PATH
 
     try:
         raw = yaml.safe_load(target.read_text(encoding="utf-8"))
