@@ -8,7 +8,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/python scripts/seed_samples.py          # 灌 20 条示例题
 
 # 测试（全离线：LLM 走 mock provider，嵌入走确定性 mock，无网络无密钥）
-.venv/bin/pytest -q                               # 全量（当前仅 conftest，用例随实现产出）
+.venv/bin/pytest -q                               # 全量（用例随实现增长）
 .venv/bin/pytest tests/<file>.py -q               # 单文件
 .venv/bin/pytest -k follow_up_limit -q            # 单个用例
 
@@ -44,6 +44,7 @@ Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL/pgvector · DashScop
 
 - 新功能先在 `openspec/changes/` 建变更（proposal → specs → tasks），规格 review 通过再写码
 - 新增能力走扩展点：新文件 + 注册表登记。`session.py` / `grader.py` 出现具体业务细节（选题规则、维度名、供应商 import）即架构退化
+- 包结构域优先：能力包（bank/engine/report/profile）+ 共享 seam（llm/embedding/core）+ api 组合根。依赖方向单向：api/cli → 能力 → llm/embedding/core；跨域只走对方 service 公开函数，禁止 import 对方 models/内部模块。目标结构与迁移分期见 `openspec/changes/restructure-domain-packages/`
 - 兜底规则各配至少一个单测：追问上限（跟随 `PRESSME_MAX_FOLLOWUP_DEPTH`，默认 3）、主问题上限（`PRESSME_MAX_QUESTIONS`，追问不计入）、`evaluation_failed` 不中断且不计均分、会话内不重题、题库耗尽收尾、`excluded` 题不召回
 - 前端只渲染 API 下发的口径：均分、总分、强弱项阈值不得在前端重算；新视图 = `views/` 一个 `.vue` + `router.ts` 一行路由
 - CLI 不是第二套界面：只保留文件系统批量导入（`pressme import`）。新增能力只接 HTTP + 前端，不再往 CLI 加命令

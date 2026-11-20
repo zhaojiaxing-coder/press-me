@@ -7,28 +7,29 @@
 │ 前端层  frontend/（Vue 3 + TS + Vite）                │
 │         └ build → src/pressme/web/dist/ → 挂载于 /      │
 ├─────────────────────────────────────────────────────┤
-│ 接入层  cli.py（Typer）  ·  api/routes.py（FastAPI+SSE）│
+│ 接入层  cli.py（Typer，仅 import）                     │
+│         api/ 组合根（main/meta/web）+ 各域 router       │
 ├─────────────────────────────────────────────────────┤
 │ 引擎层  engine/session.py（状态机）                    │
 │         engine/grader.py（rubric 评估）                │
 │         engine/strategies/（出题与追问，可插拔）         │
 │         engine/types/（面试类型，可插拔）                │
-│         engine/report/（报告渲染，可插拔）               │
 ├─────────────────────────────────────────────────────┤
-│ 能力层  ingest/（三通道导入）  retrieve/（混合检索）     │
-│         resume（画像）                                │
+│ 能力层  bank/（ingest 三通道导入 + retrieve 混合检索 + jobs）│
+│         report/（聚合 + renderers/，可插拔）            │
+│         profile/（画像解析与校正）                      │
 ├─────────────────────────────────────────────────────┤
-│ 抽象层  llm/base.py（LLMProvider 协议）               │
-│         llm/dashscope.py · llm/ollama.py · llm/mock.py│
-│         embedding/base.py（EmbeddingProvider 协议）     │
-│         embedding/dashscope.py · embedding/ollama.py   │
+│ 抽象层  llm/（LLMProvider 协议 + 双实现 + mock）        │
+│         embedding/（EmbeddingProvider 协议 + 双实现 + mock）│
 ├─────────────────────────────────────────────────────┤
-│ 数据层  db.py（SQLAlchemy models + repository）        │
-│         PostgreSQL 16 + pgvector（Docker Compose）     │
+│ 数据层  core/db.py（Base + session_scope；models 按域拆）│
+│         PostgreSQL 16 + pgvector（Docker Compose，目标）│
 └─────────────────────────────────────────────────────┘
 ```
 
-依赖方向严格自上而下：引擎层可依赖能力层与抽象层，**反向依赖为零**。能力层之间不互相 import（ingest 不 import engine）。前端只经 HTTP/SSE 与后端交互：不 import 任何 Python 侧代码，不持有供应商密钥，不重算评分口径。
+> 图为**目标结构**；当前骨架 → 目标的迁移分期见 `openspec/changes/restructure-domain-packages/`。
+
+依赖方向严格自上而下：引擎层可依赖能力层与抽象层，**反向依赖为零**。能力层之间不互相 import 内部模块（bank 不 import engine；跨域只走对方 service 公开函数）。前端只经 HTTP/SSE 与后端交互：不 import 任何 Python 侧代码，不持有供应商密钥，不重算评分口径。
 
 ## 2. 核心数据流
 
@@ -81,45 +82,56 @@ POST /sessions/{id}/answer
 
 ## 4. 扩展点与新增路径
 
-按 `openspec/project.md` 扩展点表的落地结构。**以下为目标结构**：当前为规格阶段骨架，协议与注册表已就位（`llm/base`、`ingest/base`、`strategies/base`、`types/base`、`report/base`），具体实现待按规格落地；存储暂为 SQLite，迁移见 §6。
+按 `openspec/project.md` 扩展点表的落地结构。**以下为目标结构**（域优先能力包；当前骨架 → 目标的迁移分期 P1–P3 见 `openspec/changes/restructure-domain-packages/`）：协议与注册表已就位（`llm/base`、`ingest/base`、`engine/strategies/base`、`engine/types/base`、`engine/report/base`），模块位置按变更清单迁移；存储暂为 SQLite，迁移见 §6。
 
 ```
 src/pressme/
-├── llm/
-│   ├── base.py            # LLMProvider 协议 + LLMError + 注册表
-│   ├── dashscope.py       # 默认实现
-│   ├── ollama.py          # 本地实现
-│   └── mock.py            # 录放 mock（测试用）
-├── ingest/
-│   ├── base.py            # Importer 协议 + 注册表
-│   ├── local_file.py      # md/xml
-│   ├── feishu_doc.py      # 飞书增量同步
-│   └── web_url.py         # URL 一次性导入
-├── engine/
-│   ├── session.py         # 状态机（不含任何具体选题规则）
-│   ├── grader.py          # rubric 评估（维度从 config 读）
-│   ├── strategies/
-│   │   ├── base.py        # Strategy 协议
-│   │   └── skill_first.py # 默认策略
-│   ├── types/
-│   │   ├── base.py        # InterviewType 定义
-│   │   └── technical.py   # 技术面（当前唯一实现）
-│   └── report/
-│       ├── base.py        # 渲染器协议
-│       └── markdown.py    # Markdown 渲染
-├── embedding/
-│   ├── base.py            # EmbeddingProvider 协议 + 注册表
-│   ├── dashscope.py       # 默认实现（text-embedding-v3，1024 维）
-│   ├── ollama.py          # 本地实现
-│   └── mock.py            # 确定性 mock（hash 派生固定向量，测试用）
-├── retrieve/
-│   ├── bm25.py            # 关键词通道（中文 bigram + ASCII 按词，无外部依赖）
-│   ├── vector.py          # 向量通道（pgvector 余弦）
-│   └── hybrid.py          # RRF 融合 + content_hash 去重 + 降级
-├── api/routes.py          # router 挂载点
-├── web/                   # 前端静态根
-│   └── dist/              #   构建产物（不进 git）；缺失时返回构建提示页
-└── db.py                  # models + repository
+├── core/                  # 共享内核：被能力 import，绝不反向
+│   ├── config.py          #   Settings
+│   ├── db.py              #   Base / engine / session_scope / init_db + assert_schema
+│   └── hashing.py         #   content_hash 跨通道契约
+├── llm/                   # seam：LLMProvider
+│   ├── base.py            #   协议 + LLMError + 注册表
+│   ├── dashscope.py       #   默认实现
+│   ├── ollama.py          #   本地实现
+│   └── mock.py            #   录放 mock（测试用）
+├── embedding/             # seam：EmbeddingProvider（随 provider 落地建包）
+│   ├── base.py            #   协议 + 注册表
+│   ├── dashscope.py       #   默认实现（text-embedding-v3，1024 维）
+│   ├── ollama.py          #   本地实现
+│   └── mock.py            #   确定性 mock（hash 派生固定向量，测试用）
+├── bank/                  # 能力：question-bank
+│   ├── router.py          #   /api/bank/*、/api/questions、/api/search、/api/bank/jobs
+│   ├── schemas.py         #   ImportResult / QuestionView / SearchResult / JobStatus
+│   ├── service.py         #   导入 / 排除 / 统计 / 检索编排
+│   ├── jobs.py            #   长任务（202 + 进度查询）
+│   ├── models.py          #   Question / SyncState
+│   ├── ingest/            #   扩展点 #2：base / local_file / feishu_doc / web_url
+│   └── retrieve/          #   bm25 / vector / hybrid（bank 内部实现）
+├── engine/                # 能力：interview-engine
+│   ├── router.py          #   /api/sessions/*
+│   ├── schemas.py         #   SessionView / TurnView / SSE 载荷
+│   ├── service.py         #   会话编排入口 + 跨域窄视图读接口
+│   ├── models.py          #   Session / Turn
+│   ├── session.py         #   状态机（不含任何具体选题规则）
+│   ├── grader.py          #   rubric 评估（维度从 config 读）
+│   ├── rubric.py          #   评分配置契约（report 经公开接口消费）
+│   ├── strategies/        #   扩展点 #3：base / skill_first
+│   └── types/             #   扩展点 #4：base / technical
+├── report/                # 能力：report（与 engine 平级）
+│   ├── router.py          #   /api/sessions/{id}/report、/api/reports
+│   ├── schemas.py         #   ReportView / ReportSummary
+│   ├── service.py         #   聚合（均分 / 强弱项 / tokens）
+│   ├── models.py          #   InterviewScore
+│   └── renderers/         #   扩展点 #8：base / markdown
+├── profile/               # 能力：resume-profile（落地时建包，不预建空壳）
+├── api/                   # 组合根：只装配，无业务
+│   ├── main.py            #   create_app：挂各域 router + lifespan
+│   ├── meta.py            #   /api/health、/api/meta（跨域运行期口径）
+│   └── web.py             #   SPA 挂载 / 深链回落 / 未构建页
+├── cli.py                 # 薄适配器：pressme import → bank.service
+└── web/                   # 前端静态根
+    └── dist/              #   构建产物（不进 git）；缺失时返回构建提示页
 config/rubric.yaml         # 评分维度与强弱项阈值（扩展点 #5，配置驱动）
 
 frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.json）
@@ -132,10 +144,14 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 └── vite.config.ts         # base=/，dev proxy /api → :8000
 ```
 
+**依赖方向（单向）**：`api/cli → 各能力 → llm/embedding/core`。core 被能力 import、绝不反向；跨域只走对方 service 的公开函数（engine 选题调 `bank.service.search`，report 读 engine 暴露的窄视图读接口），禁止 import 对方的 models/内部模块。建表注册由各域 models 随 router 被 import 完成，组合根挂 router 时自然集齐。
+
 **新增一个 LLM 供应商**：`llm/` 加一个实现文件 → `base.py` 注册表加一行 → `.env.example` 补说明。引擎零修改。
 **新增一个 Embedding 供应商**：`embedding/` 加一个实现 → `base.py` 注册表加一行。检索与引擎零修改。
-**新增一种语料来源**：`ingest/` 加一个实现 → `cli.py` 加一个子命令。下游检索零修改。
-**新增一种面试策略/类型/报告格式**：同理，均为「1 文件 + 1 注册」。
+**新增一种语料来源**：`bank/ingest/` 加一个实现 → 注册表登记 → 经 `POST /api/bank/import` 的 channel 参数暴露（CLI 只承担文件系统批量导入，不加子命令）。下游检索零修改。
+**新增一种面试策略/类型**：`engine/strategies|types/` 加一个文件 + 注册。`session.py` / `grader.py` 零修改。
+**新增一种报告格式**：`report/renderers/` 加一个渲染器 + 注册。聚合逻辑零修改。
+**新增一个 HTTP 端点**：归属能力的 `router.py` 加路由，`api/main.py` 挂载；跨域运行期口径放 `api/meta.py`。
 **新增一个前端视图**：`frontend/src/views/` 加一个 `.vue` → `router.ts` 加一行路由 → 侧栏加一个入口。后端零修改，口径仍来自 API。
 
 ## 5. 测试策略

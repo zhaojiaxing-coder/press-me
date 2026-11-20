@@ -33,15 +33,17 @@ press-me 是一个**技术面试模拟器**：把个人简历与技术题库灌�
 | # | 扩展点 | 位置 | 契约 | 新增一个 X 的成本 |
 |---|---|---|---|---|
 | 1 | LLM 供应商 | `src/pressme/llm/` | `LLMProvider` 协议（见 llm-provider 规格） | 1 个文件 + 注册表登记 |
-| 2 | 语料来源 | `src/pressme/ingest/` | `Importer` 协议：`parse(path_or_url) -> list[Question]` | 1 个文件 + CLI 子命令登记 |
+| 2 | 语料来源 | `src/pressme/bank/ingest/` | `Importer` 协议：`parse(source) -> ParseOutcome`（两层失败语义） | 1 个文件 + 注册表登记 |
 | 3 | 面试策略 | `src/pressme/engine/strategies/` | `Strategy` 协议：`next_question` / `follow_up` | 1 个文件 + 配置注册 |
 | 4 | 面试类型 | `src/pressme/engine/types/` | 类型定义 + prompt 模板（当前仅 `technical`） | 1 个定义 + 1 个模板 |
 | 5 | 评分维度 | `config/rubric.yaml` | rubric 维度为配置驱动，非代码硬编码 | 改配置，零代码 |
-| 6 | 存储后端 | `src/pressme/db.py` | SQLAlchemy repository 模式 | 换连接串即可（当前 PostgreSQL + pgvector） |
-| 7 | API 功能面 | `src/pressme/api/` | FastAPI router 按能力拆分 | 1 个 router 文件 + 挂载 |
-| 8 | 报告导出格式 | `src/pressme/engine/report/` | 渲染器协议（当前 Markdown） | 1 个渲染器文件 |
+| 6 | 存储后端 | `src/pressme/core/db.py` | SQLAlchemy + session_scope（不引入 repository 中间层） | 换连接串即可（目标 PostgreSQL + pgvector） |
+| 7 | API 功能面 | `src/pressme/<能力>/router.py` | FastAPI router 按能力拆分，`api/` 只做组合根 | 1 个 router 文件 + 挂载 |
+| 8 | 报告导出格式 | `src/pressme/report/renderers/` | 渲染器协议（当前 Markdown） | 1 个渲染器文件 |
 | 9 | Embedding 供应商 | `src/pressme/embedding/` | `EmbeddingProvider` 协议（见 embedding-provider 规格）：`embed(texts) -> list[vector]`，维度由 provider 声明（默认 DashScope `text-embedding-v3` 1024 维，可切本地 Ollama） | 1 个文件 + 注册表登记 |
 | 10 | 前端视图 | `frontend/src/views/` | 每个视图 = 1 个 `.vue` + 1 条路由；数据一律来自 API | 1 个视图文件 + 1 条路由 |
+
+> 表中位置为**目标结构**；当前骨架 → 目标的迁移分期见 `openspec/changes/restructure-domain-packages/`，迁移期间以实际代码位置为准。
 
 **反模式（明确禁止）**：在 `session.py` / `grader.py` 里写具体选题规则、在引擎里 import 供应商 SDK、在代码里硬编码评分维度名。这三处出现具体业务细节即视为架构退化。
 

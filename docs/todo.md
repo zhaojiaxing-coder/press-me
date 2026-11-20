@@ -23,6 +23,7 @@
 | README 缺演示物 | 无对话截图 / GIF。属素材问题，需要真实会话跑通后截一张 |
 | 单场费用提示 | token 用量已记入 Turn 与报告；仍缺硬上限与超额告警，依赖引擎落地 |
 | 向量全表扫描的规模上限 | `bank.search` 每次把候选题的 embedding 全量读入内存算余弦。千题量级可接受；超过约 1 万题应改为 pgvector 或先由 BM25 粗筛再算向量 |
+| 结构重组（域优先能力包） | 目标结构与依赖规则见 architecture §4；分期 P1–P3、结构守护测试与验收见 `openspec/changes/restructure-domain-packages/`。与另一会话协调窗口执行，每期独立过 `make ci` |
 
 ## P3（产品扩展，暂不做）
 
