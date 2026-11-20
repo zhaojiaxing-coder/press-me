@@ -5,18 +5,14 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
 from pressme.db import init_db, session_scope
+from pressme.hashing import content_hash
 from pressme.models import Question
 
 SAMPLE_FILE = Path(__file__).resolve().parent.parent / "data" / "samples" / "questions.jsonl"
-
-
-def content_hash(title: str, body: str) -> str:
-    return hashlib.sha256(f"{title}\n{body}".encode()).hexdigest()
 
 
 def seed() -> tuple[int, int]:

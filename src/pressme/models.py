@@ -44,6 +44,11 @@ class Question(Base):
     source: Mapped[str] = mapped_column(String(300), nullable=False)
     tags: Mapped[str] = mapped_column(String(500), default="")  # 逗号分隔
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    # 为 true 的题不参与检索与选题（如 HR 面语料），标记可逆、不删数据
+    excluded: Mapped[bool] = mapped_column(default=False, index=True)
+    # 向量以 JSON 文本暂存；迁移到 pgvector 时改为 vector 列（见 architecture §6）
+    embedding: Mapped[str | None] = mapped_column(Text, nullable=True)
+    embedded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now, onupdate=datetime.now

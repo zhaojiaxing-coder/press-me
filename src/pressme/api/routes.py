@@ -1,20 +1,212 @@
-"""API 路由骨架。
+"""API 路由。
 
-SSE 契约（question / feedback / done）见 openspec/specs/interview-engine/spec.md。
-当前为占位：路由已定义，返回明确的「未实现」响应，不谎报功能。
+已实现：/api/health、/api/bank/{import,stats,exclude}、/api/questions、/api/search。
+未实现：会话与报告（返回 501 并指向规格），不谎报功能。
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, FastAPI
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from pressme import bank
+from pressme.ingest.base import ImporterError
+from pressme.models import Question
 
 router = APIRouter(prefix="/api")
 
 
+# ---------- schemas ----------
+
+
+class FailedItemModel(BaseModel):
+    target: str
+    reason: str
+
+
+class ImportRequest(BaseModel):
+    channel: Literal["file", "url", "feishu"]
+    target: str = Field(min_length=1)
+    auto_embed: bool | None = None
+
+
+class ImportResultModel(BaseModel):
+    channel: str
+    added: int
+    skipped: int
+    failed: list[FailedItemModel]
+
+
+class TopicCountModel(BaseModel):
+    topic: str
+    count: int
+
+
+class StatsModel(BaseModel):
+    total: int
+    embedded: int
+    excluded: int
+    by_topic: list[TopicCountModel]
+
+
+class QuestionModel(BaseModel):
+    id: int
+    title: str
+    body: str
+    answer: str | None
+    topic: str
+    difficulty: str
+    source: str
+    tags: list[str]
+    excluded: bool
+    embedded: bool
+
+
+class QuestionPatch(BaseModel):
+    excluded: bool
+
+
+class ExcludeRequest(BaseModel):
+    source: str | None = None
+    ids: list[int] | None = None
+
+
+class AffectedModel(BaseModel):
+    affected: int
+
+
+class HitModel(BaseModel):
+    question: QuestionModel
+    score: float
+    channels: list[str]
+    sources: list[str]
+
+
+class SearchModel(BaseModel):
+    query: str
+    degraded: bool
+    notes: list[str]
+    hits: list[HitModel]
+
+
+def _to_model(question: Question) -> QuestionModel:
+    return QuestionModel(
+        id=question.id,
+        title=question.title,
+        body=question.body,
+        answer=question.answer,
+        topic=question.topic,
+        difficulty=question.difficulty,
+        source=question.source,
+        tags=[tag for tag in question.tags.split(",") if tag],
+        excluded=question.excluded,
+        embedded=question.embedding is not None,
+    )
+
+
+# ---------- 健康检查 ----------
+
+
 @router.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "stage": "spec"}
+    return {"status": "ok", "stage": "question-bank"}
+
+
+# ---------- 题库 ----------
+
+
+@router.post("/bank/import", response_model=ImportResultModel)
+def import_corpus(payload: ImportRequest) -> ImportResultModel:
+    if payload.channel != "file":
+        raise HTTPException(
+            status_code=501,
+            detail=(
+                f"{payload.channel} 通道待实现"
+                "（规格：question-bank「外部 URL 导入」/「飞书文档同步」）"
+            ),
+        )
+
+    try:
+        report = bank.import_file(payload.target)
+    except ImporterError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return ImportResultModel(
+        channel=report.channel,
+        added=report.added,
+        skipped=report.skipped,
+        failed=[FailedItemModel(target=item.where, reason=item.reason) for item in report.failed],
+    )
+
+
+@router.get("/bank/stats", response_model=StatsModel)
+def bank_stats() -> StatsModel:
+    data = bank.stats()
+    return StatsModel(
+        total=data.total,
+        embedded=data.embedded,
+        excluded=data.excluded,
+        by_topic=[TopicCountModel(topic=topic, count=count) for topic, count in data.by_topic],
+    )
+
+
+@router.get("/questions", response_model=list[QuestionModel])
+def list_questions(
+    topic: str | None = None,
+    q: str | None = None,
+    limit: int = Query(default=20, ge=1, le=200),
+) -> list[QuestionModel]:
+    return [_to_model(item) for item in bank.list_questions(topic=topic, q=q, limit=limit)]
+
+
+@router.patch("/questions/{question_id}", response_model=QuestionModel)
+def patch_question(question_id: int, payload: QuestionPatch) -> QuestionModel:
+    if bank.get_question(question_id) is None:
+        raise HTTPException(status_code=404, detail=f"题目 {question_id} 不存在")
+    bank.set_excluded(ids=[question_id], excluded=payload.excluded)
+
+    updated = bank.get_question(question_id)
+    if updated is None:  # pragma: no cover - 竞态下才会出现
+        raise HTTPException(status_code=404, detail=f"题目 {question_id} 不存在")
+    return _to_model(updated)
+
+
+@router.post("/bank/exclude", response_model=AffectedModel)
+def exclude_questions(payload: ExcludeRequest) -> AffectedModel:
+    try:
+        affected = bank.set_excluded(ids=payload.ids, source=payload.source, excluded=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return AffectedModel(affected=affected)
+
+
+@router.get("/search", response_model=SearchModel)
+def search(
+    q: str = Query(min_length=1, description="查询词"),
+    topic: str | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+) -> SearchModel:
+    outcome = bank.search(q, topic=topic, limit=limit)
+    return SearchModel(
+        query=q,
+        degraded=outcome.degraded,
+        notes=list(outcome.notes),
+        hits=[
+            HitModel(
+                question=_to_model(hit.question),
+                score=hit.score,
+                channels=list(hit.channels),
+                sources=list(hit.sources),
+            )
+            for hit in outcome.hits
+        ],
+    )
+
+
+# ---------- 未实现能力 ----------
 
 
 @router.post("/sessions")
@@ -39,9 +231,3 @@ def get_report(session_id: int) -> JSONResponse:
         status_code=501,
         content={"detail": f"会话 {session_id} 报告待实现（规格：report）"},
     )
-
-
-def create_app() -> FastAPI:
-    app = FastAPI(title="press-me", version="0.1.0")
-    app.include_router(router)
-    return app

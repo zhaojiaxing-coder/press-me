@@ -172,11 +172,16 @@ CLI 与 HTTP 语义 MUST 等价：`pressme import file <p>` ≡ `POST /api/bank/
 | GET | `/api/questions` | query: `topic?`, `q?`, `limit=20` | `QuestionView[]`（`q` 为题面子串过滤，匹配 title/body，非混合检索入口；混合检索供引擎内部选题使用） |
 | PATCH | `/api/questions/{id}` | `{excluded: bool}` | `QuestionView` |
 | POST | `/api/bank/exclude` | `{source?: str, ids?: int[]}` | `{affected: int}` |
+| GET | `/api/search` | query: `q`（必填）、`topic?`、`limit=20` | `SearchResult`（见下） |
 
 ```
 ImportResult  = {channel, added, skipped, failed[{target, reason}]}
 QuestionView  = {id, title, body, answer?, topic, difficulty, source,
                  tags[], excluded, embedded}
+SearchResult  = {query, degraded, notes[], hits[{question: QuestionView,
+                 score, channels[], sources[]}]}
 ```
+
+`SearchResult.degraded = true` 表示向量通道缺席（题目未嵌入或服务不可用），此时 `channels` 只含 `bm25`；`sources` 为同一 `content_hash` 合并后的来源列表。
 
 部分失败 MUST 以 `failed[]` 逐条返回原因，已成功条目 MUST 保持入库（不因单条失败回滚整批）。

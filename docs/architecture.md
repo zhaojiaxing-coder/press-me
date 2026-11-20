@@ -153,6 +153,8 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 测试基线原则（分阶段）：现阶段用例门槛为 smoke——服务可启动（`/api/health` 200）与跨通道去重规范（`content_hash` 拼接）。引擎与检索落地后，每条「兜底规则」（追问上限随配置、主问题上限、evaluation_failed 不中断且不计均分、嵌入失败降级 BM25、会话内不重题、题库耗尽收尾、excluded 题不召回）必须有对应用例，缺一条即视为该能力未完成；对声称的守卫，变异测试验证（种假违规 → 测试翻红）。
 
 > 文档层与产品层待办（不在本清单重复）见 [docs/todo.md](todo.md)。
+>
+> 题库剩余差距：飞书增量同步、外部 URL 导入、向量通道（`embedding` 已留列但无 provider）、`pressme embed` 命令、PostgreSQL/pgvector 迁移。
 
 ## 6. 部署形态与实现状态
 
@@ -160,8 +162,8 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 
 **当前骨架与目标的差距**（实现 question-bank 时一并收口，此前部署文件不代表目标形态）：
 
-- 存储暂为 SQLite：`db.py` 写死 `sqlite:///`，`config.py` 只有 `db_path`；需改为 `PRESSME_DB_URL` 可配、默认 PostgreSQL，`Question` 补 `embedding` / `embedded_at` / `excluded` 列；
+- 存储仍为 SQLite：`db.py` 写死 `sqlite:///`、`config.py` 只有 `db_path`；需改为 `PRESSME_DB_URL` 可配、默认 PostgreSQL。`Question` 的 `excluded` 已补；`embedding` 暂以 JSON 文本列存放，迁移 pgvector 时改 `vector` 列并全量重嵌；
 - `docker-compose.yml` 现为单服务、`Dockerfile` 用 `PRESSME_DB_PATH`，均为骨架期产物；需补 pgvector 服务并改连接串；
-- CLI 现为扁平占位命令（`import-file` / `sync` / `profile` 等），需对齐规格命令树：`import file|url`、`sync feishu`、`profile import|edit|show`、`embed`、`bank exclude|include`、`interview start|resume|end|list`、`report regen|list`；
+- ~~CLI 扁平占位~~ 已对齐规格命令树（`import file|url`、`sync feishu`、`profile …`、`embed`、`bank stats|search|exclude|include`、`interview …`、`report …`）；已实现 `import file` 与 `bank` 四个子命令，其余为显式占位（非零退出）；
 - ~~`max_turns` 更名 `max_questions`、`InterviewScore` 四固定列改 JSON~~ 已收口：配置字段与模型均跟随 `config/rubric.yaml`（扩展点 #5 的「改配置零代码」由此成立）。
 - ~~前端骨架页未挂载、`GET /` 404~~ 已收口：`frontend/`（Vue 3 + TS）构建产物由 FastAPI 挂载，未构建时 `/` 返回提示页，深链回落与 `/api` 优先级均有回归用例；骨架页已删除。

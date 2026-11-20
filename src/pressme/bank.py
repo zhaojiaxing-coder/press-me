@@ -1,0 +1,223 @@
+"""题库服务：导入落库、排除标记、统计与检索入口。
+
+CLI 与 HTTP 都只调本模块，两端口径一致（规格「HTTP 接口」：CLI 与 HTTP 语义等价）。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from sqlalchemy import func
+from sqlalchemy.sql.elements import ColumnElement
+
+from pressme.db import session_scope
+from pressme.hashing import content_hash
+from pressme.ingest.local_file import LocalFileImporter
+from pressme.models import Question
+from pressme.retrieve.hybrid import Candidate, rank
+
+
+@dataclass(frozen=True)
+class FailedItem:
+    where: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class ImportReport:
+    channel: str
+    added: int
+    skipped: int
+    failed: tuple[FailedItem, ...] = field(default_factory=tuple)
+    topic: str | None = None
+
+
+@dataclass(frozen=True)
+class BankStats:
+    total: int
+    embedded: int
+    excluded: int
+    by_topic: tuple[tuple[str, int], ...]
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    question: Question
+    score: float
+    channels: tuple[str, ...]
+    sources: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SearchOutcome:
+    hits: tuple[SearchHit, ...]
+    degraded: bool
+    notes: tuple[str, ...] = field(default_factory=tuple)
+
+
+def import_file(path: str | Path) -> ImportReport:
+    """导入 md/xml。文件级失败抛 ImporterError（不写库）；条目级失败逐条返回。"""
+    file_path = Path(path)
+    outcome = LocalFileImporter().parse(file_path)
+    source = f"local:{file_path.stem}"
+
+    added = skipped = 0
+    with session_scope() as session:
+        for item in outcome.questions:
+            digest = content_hash(item.title, item.body)
+            exists = (
+                session.query(Question.id)
+                .filter(Question.content_hash == digest, Question.source == source)
+                .first()
+            )
+            if exists:
+                skipped += 1
+                continue
+
+            session.add(
+                Question(
+                    title=item.title,
+                    body=item.body,
+                    answer=item.answer,
+                    topic=item.topic or outcome.topic,
+                    difficulty=item.difficulty,
+                    source=source,
+                    tags=",".join(item.tags),
+                    content_hash=digest,
+                )
+            )
+            session.flush()
+            added += 1
+
+    failed = tuple(FailedItem(where=item.where, reason=item.reason) for item in outcome.failures)
+    return ImportReport(
+        channel="file",
+        added=added,
+        skipped=skipped,
+        failed=failed,
+        topic=outcome.topic,
+    )
+
+
+def stats() -> BankStats:
+    with session_scope() as session:
+        total = session.query(func.count(Question.id)).scalar() or 0
+        embedded = (
+            session.query(func.count(Question.id))
+            .filter(Question.embedding.isnot(None))
+            .scalar()
+            or 0
+        )
+        excluded = (
+            session.query(func.count(Question.id)).filter(Question.excluded.is_(True)).scalar() or 0
+        )
+        rows = (
+            session.query(Question.topic, func.count(Question.id))
+            .group_by(Question.topic)
+            .order_by(func.count(Question.id).desc())
+            .all()
+        )
+        by_topic = tuple((str(topic), int(count)) for topic, count in rows)
+
+    return BankStats(total=total, embedded=embedded, excluded=excluded, by_topic=by_topic)
+
+
+def set_excluded(
+    *,
+    ids: Sequence[int] | None = None,
+    source: str | None = None,
+    excluded: bool = True,
+) -> int:
+    """按 id 或来源批量打/撤销排除标记。两者都不给视为用法错误。"""
+    if not ids and not source:
+        raise ValueError("必须指定 ids 或 source 之一")
+
+    with session_scope() as session:
+        query = session.query(Question)
+        if ids:
+            query = query.filter(Question.id.in_(list(ids)))
+        if source:
+            query = query.filter(Question.source == source)
+        affected = query.update({Question.excluded: excluded}, synchronize_session=False)
+
+    return int(affected)
+
+
+def list_questions(
+    *,
+    topic: str | None = None,
+    q: str | None = None,
+    limit: int = 20,
+    include_excluded: bool = True,
+) -> list[Question]:
+    """题库浏览入口（管理用，默认含已排除题，前端以标签区分）。"""
+    with session_scope() as session:
+        query = session.query(Question)
+        if topic:
+            query = query.filter(Question.topic == topic)
+        if q:
+            like = f"%{q}%"
+            query = query.filter(Question.title.like(like) | Question.body.like(like))
+        if not include_excluded:
+            query = query.filter(Question.excluded.is_(False))
+        return list(query.order_by(Question.id.desc()).limit(max(1, min(limit, 200))).all())
+
+
+def get_question(question_id: int) -> Question | None:
+    with session_scope() as session:
+        return session.get(Question, question_id)
+
+
+def search(query: str, *, topic: str | None = None, limit: int = 20) -> SearchOutcome:
+    """混合检索入口：BM25 + 向量（未嵌入时降级）+ RRF + content_hash 去重。"""
+    with session_scope() as session:
+        filters: list[ColumnElement[bool]] = [Question.excluded.is_(False)]
+        if topic:
+            filters.append(Question.topic == topic)
+        rows = session.query(Question).filter(*filters).all()
+
+        candidates = [
+            Candidate(
+                id=row.id,
+                content_hash=row.content_hash,
+                source=row.source,
+                text="\n".join(
+                    part for part in (row.title, row.body, row.answer, row.tags) if part
+                ),
+            )
+            for row in rows
+        ]
+        by_id = {row.id: row for row in rows}
+
+        # 向量通道尚未实现（embedding-provider 未落地）：按规格退化为纯 BM25
+        result = rank(candidates, query, vector_scores=None, limit=limit)
+
+        hits = tuple(
+            SearchHit(
+                question=by_id[hit.id],
+                score=hit.score,
+                channels=hit.channels,
+                sources=hit.sources,
+            )
+            for hit in result.hits
+            if hit.id in by_id
+        )
+
+    return SearchOutcome(hits=hits, degraded=result.degraded, notes=result.notes)
+
+
+__all__ = [
+    "BankStats",
+    "FailedItem",
+    "ImportReport",
+    "SearchHit",
+    "SearchOutcome",
+    "get_question",
+    "import_file",
+    "list_questions",
+    "search",
+    "set_excluded",
+    "stats",
+]

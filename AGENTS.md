@@ -16,6 +16,11 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/ruff check src tests
 .venv/bin/mypy src                                # strict 配置在 pyproject.toml
 
+# 题库（已实现部分）
+.venv/bin/pressme import file tests/fixtures/jvm.md    # md/xml 导入，按 content_hash 去重
+.venv/bin/pressme bank search "GC 可达性"              # BM25 检索（向量未落地时降级并标记）
+.venv/bin/pressme bank exclude --source local:jvm      # 排除标记，可逆
+
 # 运行
 .venv/bin/uvicorn pressme.api.main:app --reload --port 8000
 

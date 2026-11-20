@@ -12,9 +12,10 @@
 | `sync_state.last_update_time` 存为字符串 | `models.py` 中该列是 `String(50)`，与飞书返回的时间类型比较易错（字符串序 vs 时间序）。实现 `sync feishu` 前改为 `DateTime` 或显式存 UTC 毫秒 |
 | 状态机缺 `abandoned` / 超时态 | 会话启动后从未回答会永久停在 `questioning`；`pressme interview list` 需要能区分「进行中」与「已搁置」 |
 | `reported` 在重启后可能不可达 | 报告生成「非阻塞」在单进程内只能靠 BackgroundTasks，进程重启则停在 `finished`。需补「`finished` 超过 N 分钟未 `reported` 则重试」或改由 `report regen` 兜底并写入规格 |
+| 向量通道与 pgvector 迁移 | `Question.embedding` 已留列但以 JSON 文本存放，检索当前恒为纯 BM25（`degraded = true`）。需 embedding-provider + `pressme embed` + pgvector 列，才谈得上「混合检索」；在此之前 README 与规格里的「BM25 + pgvector」都只是目标形态 |
 | 评分校准集（第 7 能力 `eval`） | 20 条人工标注回答；`temperature=0`；同输入 3 次方差 ≤0.3、决策一致；同时给出「feedback 是否升级为独立调用」的判据（≥30% 轮次被判「无信息量」则升级） |
 | Dockerfile seed 时机错误 → 容器空库 | `Dockerfile:24` seed 先于 `:26` `ENV PRESSME_DB_PATH=/data/pressme.db`：构建期写 `/app/data/`，运行期读空 VOLUME。ENV 前移或改启动时 seed；验证 `docker compose up` 后 `/api/bank/stats` total ≥ 20 |
-| 旧 SQLite 库无复合唯一键迁移 | `models.py` 改 `(content_hash, source)` 复合唯一后 `create_all` 不 ALTER 旧表：旧库仍持 content_hash 单列唯一索引，跨源同题导入 IntegrityError。提供重建指引或迁移脚本（DROP INDEX + 建复合索引） |
+| 旧 SQLite 库无迁移路径 | `models.py` 改 `(content_hash, source)` 复合唯一、并新增 `excluded` / `embedding` / `embedded_at` 列后，`create_all` 不会 ALTER 旧表：旧库缺列直接报 `no such column`。提供重建指引（`rm data/pressme.db && make setup`）或迁移脚本 |
 | 前端三视图 MUST 项未实现 | ReportView 未渲染 `comments`（综合评语）、「均分不含评估失败轮」脚注非无条件、雷达 `max:5` 硬编码（分制应随 rubric）；BankView 无排除开关（只有「已排除」标签）；ProfileView 无 JSON 原地校正 UI。按 web-ui 规格补齐 |
 | SSE 契约（单通道）代码对齐 | 规格已回退为单通道：`feedback → done → question`（同一响应内有序）。待做：`types.ts` 的 `DonePayload` 补 `evaluation_failed`、新增 `QuestionPayload`；`ReportView` 类型补 `weights` / `profile_snapshot`；`InterviewView` 的 `MAX_ANSWER_CHARS` 改由 `GET /api/meta` 下发（静态 bundle 读不到 `.env`，否则「前后端同值」不可执行） |
 

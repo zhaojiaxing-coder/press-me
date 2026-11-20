@@ -24,7 +24,7 @@
 
 | 模块 | 能力 | 状态 |
 |---|---|---|
-| 题库管理 | 三通道导入（本地 md/xml、飞书文档增量同步、外部 URL 一次性导入）→ 统一 schema → BM25 + pgvector 混合检索（RRF 融合） | 规格完成；示例题灌入可用，导入与检索待实现 |
+| 题库管理 | 三通道导入 → 统一 schema → BM25 + pgvector 混合检索（RRF 融合） | 本地 md/xml 导入、BM25 检索、RRF 去重、排除标记已实现；飞书 / URL 导入与向量通道待实现 |
 | 简历画像 | PDF 本地解析 → 技能 + 项目结构，支持人工校正；无画像时降级为通用题库模式 | 规格完成，待实现 |
 | 面试引擎 | 显式状态机（可中断恢复）+ 结构化 rubric 评估 + 可插拔出题/追问策略 | 规格完成；协议骨架就位 |
 | 面试报告 | 维度均分、专题强弱项、逐轮摘要、改进建议，Markdown 持久化 | 规格完成，待实现 |
@@ -83,7 +83,7 @@ pressme interview start
 
 ## 当前状态
 
-规格阶段：7 个能力规格（question-bank / resume-profile / interview-engine / report / llm-provider / embedding-provider / web-ui）已写完。实现按「题库（含 SQLite → PostgreSQL/pgvector 存储迁移）→ LLM 抽象 → 嵌入抽象 → 面试引擎 → 画像 → 报告 → 前端工作台」顺序推进；骨架与目标形态的差距清单见 [docs/architecture.md §6](docs/architecture.md)。欢迎通过 Issue 交流。
+规格阶段：7 个能力规格已写完，question-bank 首段落已实现（本地导入 + BM25 检索 + RRF 去重 + 排除标记，`pressme import file` / `pressme bank search` / `/api/search`）。后续按「题库剩余（飞书 / URL / 向量通道 / PostgreSQL 迁移）→ LLM 抽象 → 嵌入抽象 → 面试引擎 → 画像 → 报告」推进；差距清单见 [docs/architecture.md §6](docs/architecture.md)。欢迎通过 Issue 交流。
 
 ## License
 

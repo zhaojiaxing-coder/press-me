@@ -1,0 +1,14 @@
+<bank topic="Redis">
+  <question id="1">
+    <title>缓存穿透怎么解决</title>
+    <body>布隆过滤器与空值缓存两种方案的取舍</body>
+    <answer>布隆过滤器拦截不存在的 key；空值缓存短 TTL 兜底</answer>
+  </question>
+  <question id="2">
+    <title>缓存雪崩怎么解决</title>
+    <body>大量 key 同时过期导致击穿数据库</body>
+  </question>
+  <question id="3">
+    <body>这个节点缺少标题，属条目级失败</body>
+  </question>
+</bank>
