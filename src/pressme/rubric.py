@@ -13,7 +13,20 @@ from typing import Any
 
 import yaml
 
-DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "rubric.yaml"
+# 包内默认（随 wheel 分发，见 pyproject force-include）
+DEFAULT_PATH = Path(__file__).with_name("rubric.yaml")
+# 可编辑安装（pip install -e）时包内没有默认文件，退回仓库根的 config/
+REPO_PATH = Path(__file__).resolve().parents[2] / "config" / "rubric.yaml"
+
+
+def resolve_path(path: str | Path | None = None) -> Path:
+    """覆盖优先、包内次之、仓库兜底——三种安装形态都要能读到配置。"""
+    if path:
+        return Path(path)
+    for candidate in (Path("config/rubric.yaml"), DEFAULT_PATH, REPO_PATH):
+        if candidate.is_file():
+            return candidate
+    return DEFAULT_PATH
 
 
 class RubricError(Exception):
@@ -78,18 +91,15 @@ def _parse_dimensions(raw: Any) -> tuple[Dimension, ...]:
 @lru_cache(maxsize=4)
 def load(path: str | None = None) -> Rubric:
     """读取并校验 rubric 配置。缓存按路径，改配置后需重启进程。"""
-    if path:
-        target = Path(path)
-    else:
-        # CWD 优先：Docker WORKDIR /app 与开发态仓库根都有 config/；
-        # wheel 只打包 src/pressme，pip 安装后包相对路径找不到 config
-        cwd_candidate = Path("config/rubric.yaml")
-        target = cwd_candidate if cwd_candidate.is_file() else DEFAULT_PATH
+    target = resolve_path(path)
 
     try:
         raw = yaml.safe_load(target.read_text(encoding="utf-8"))
     except OSError as exc:
-        raise RubricError(f"无法读取 rubric 配置：{target}（{exc}）") from exc
+        raise RubricError(
+            f"无法读取 rubric 配置：{target}（{exc}）；"
+            f"已尝试 CWD config/rubric.yaml、包内 {DEFAULT_PATH}、仓库 {REPO_PATH}"
+        ) from exc
 
     if not isinstance(raw, dict):
         raise RubricError(f"rubric 配置根节点必须是映射：{target}")

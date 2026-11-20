@@ -69,6 +69,12 @@ watch(report, (value) => {
   if (value) void draw(value)
 })
 
+// meta 可能晚于报告到达：分制变化必须触发重绘，否则雷达仍按旧上限画
+watch(scaleMax, () => {
+  const view = report.value
+  if (view) void draw(view)
+})
+
 function load(): void {
   const parsed = Number(manualId.value)
   sessionId.value = Number.isFinite(parsed) && parsed > 0 ? parsed : null
@@ -202,7 +208,7 @@ onBeforeUnmount(() => {
         <p v-if="report.comments" style="white-space: pre-wrap">{{ report.comments }}</p>
         <p v-else class="muted">无</p>
         <p class="muted" style="margin-top: 10px; font-size: 12px">
-          均分不含评估失败轮；分制 {{ scaleMax }} 分制，权重与阈值取自后端 rubric 配置。
+          均分不含评估失败轮；打分上限 {{ scaleMax }} 分，权重与阈值取自后端 rubric 配置。
         </p>
       </div>
 

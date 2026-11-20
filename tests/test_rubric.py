@@ -49,3 +49,13 @@ def test_load_rejects_inverted_thresholds() -> None:
         )
         with pytest.raises(RubricError, match="weak"):
             load(str(bad))
+
+def test_load_works_from_any_cwd(monkeypatch: pytest.MonkeyPatch) -> None:
+    """装完之后从任意目录启动也要能读到配置（CWD 无 config/ 时靠包内或仓库兜底）。"""
+    with tempfile.TemporaryDirectory() as raw:
+        monkeypatch.chdir(raw)
+        load.cache_clear()
+        try:
+            assert load().scale_max >= 2
+        finally:
+            load.cache_clear()

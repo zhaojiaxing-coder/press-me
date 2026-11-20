@@ -37,6 +37,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/pressme"]
 
+# 默认 rubric 必须随包分发：否则 pip 安装后 CWD 无 config/ 时 /api/meta 直接 500
+[tool.hatch.build.targets.wheel.force-include]
+"config/rubric.yaml" = "pressme/rubric.yaml"
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
