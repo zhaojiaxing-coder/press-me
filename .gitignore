@@ -31,5 +31,9 @@ frontend/node_modules/
 frontend/dist/
 /src/pressme/web/dist/
 
+# IDE
+.idea/
+.vscode/
+
 # OS
 .DS_Store

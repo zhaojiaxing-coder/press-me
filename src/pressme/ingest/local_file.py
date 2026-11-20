@@ -162,7 +162,7 @@ class LocalFileImporter:
                 failures.append(ParseFailure(where=where, reason="缺少 title"))
                 continue
 
-            difficulty = (node.get("difficulty") or "medium").strip()
+            difficulty = (node.get("difficulty") or "medium").strip().lower()
             if difficulty not in _DIFFICULTIES:
                 failures.append(
                     ParseFailure(

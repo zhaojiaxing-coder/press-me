@@ -15,10 +15,9 @@
 | 嵌入 / 飞书同步的 HTTP 契约未定稿 | CLI 收缩后这两项只剩 HTTP 入口：嵌入需要异步任务 + 进度查询，飞书同步需要增量游标与逐篇结果。两者形状随 embedding-provider / question-bank 实现时一并定稿，并回写归属规格 |
 | 向量通道与 pgvector 迁移 | `Question.embedding` 已留列但以 JSON 文本存放，检索当前恒为纯 BM25（`degraded = true`）。需 embedding-provider + 嵌入触发入口 + pgvector 列，才谈得上「混合检索」；在此之前 README 与规格里的「BM25 + pgvector」都只是目标形态 |
 | 评分校准集（第 7 能力 `eval`） | 20 条人工标注回答；`temperature=0`；同输入 3 次方差 ≤0.3、决策一致；同时给出「feedback 是否升级为独立调用」的判据（≥30% 轮次被判「无信息量」则升级） |
-| Dockerfile seed 时机错误 → 容器空库 | `Dockerfile:24` seed 先于 `:26` `ENV PRESSME_DB_PATH=/data/pressme.db`：构建期写 `/app/data/`，运行期读空 VOLUME。ENV 前移或改启动时 seed；验证 `docker compose up` 后 `/api/bank/stats` total ≥ 20 |
-| 旧 SQLite 库无迁移路径 | `models.py` 改 `(content_hash, source)` 复合唯一、并新增 `excluded` / `embedding` / `embedded_at` 列后，`create_all` 不会 ALTER 旧表：旧库缺列直接报 `no such column`。提供重建指引（`rm data/pressme.db && make setup`）或迁移脚本 |
-| 前端三视图 MUST 项未实现 | ReportView 未渲染 `comments`（综合评语）、「均分不含评估失败轮」脚注非无条件、雷达 `max:5` 硬编码（分制应随 rubric）；BankView 无排除开关（只有「已排除」标签）；ProfileView 无 JSON 原地校正 UI。按 web-ui 规格补齐 |
-| SSE 契约（单通道）代码对齐 | 规格已回退为单通道：`feedback → done → question`（同一响应内有序）。待做：`types.ts` 的 `DonePayload` 补 `evaluation_failed`、新增 `QuestionPayload`；`ReportView` 类型补 `weights` / `profile_snapshot`；`InterviewView` 的 `MAX_ANSWER_CHARS` 改由 `GET /api/meta` 下发（静态 bundle 读不到 `.env`，否则「前后端同值」不可执行） |
+| Docker 构建与启动期 seed 未实测 | `Dockerfile` 已改：构建期不再 seed，启动时 `python scripts/seed_samples.py && exec uvicorn`（幂等）。本机 docker daemon 未启动，无法验证「构建 → 起容器 → `GET /api/bank/stats` total ≥ 20」这条链，需在有 docker 的机器上补一次 |
+| 旧库无自动迁移 | 结构变更（复合唯一键、新增列）只能靠 `make reset-db` 重建，会丢已导入语料。PostgreSQL 迁移时应一并引入 Alembic 或手写迁移脚本 |
+| 画像页 JSON 校正未实现 | 报告综合评语、均分脚注、分制随 rubric、题库排除开关均已补；剩画像 JSON 原地校正，依赖 `/api/profiles` 落地 |
 
 ## P2
 
@@ -26,16 +25,13 @@
 |---|---|
 | `models.py` 自述不准确 | 文件头写「与 Domain Model 一一对应」，实际 `tags` 是逗号分隔串（含逗号的标签会碎）、`skills` / `projects` 是 JSON 串。改述为「目标 schema，差异见 §6」或改用 JSON 列 |
 | 缺 `openspec/changes/` 与变更模板 | `AGENTS.md` 强制「新功能先建变更」，但目录与 proposal/specs/tasks 模板都不存在。下一个新功能开工前补 |
-| README 口径 | 徽章写 PostgreSQL/pgvector 未标「(目标)」；状态列把「录放 mock」与「协议已实现」混在一格，实际只有 `tests/conftest.py` 的按次出队 `FakeLLM`（无 hash 查表、无录制回放） |
 | README 缺演示物 | 无对话截图 / GIF。秋招场景下这三秒决定是否继续看，前端工作台落地后补一张会话截图 |
 | CI 未含前端 | 目标形态写「Gitee GO 跑 ruff + mypy + pytest」，未含 `npm run type-check` 与 `npm run build`；多阶段 Dockerfile 落地时一并补 |
 | 单场费用提示 | 已记 token 用量（interview-engine「上下文预算」），但未设硬上限与超额告警 |
-| 对比度不达标 | `styles.css:8` `--muted:#8a867e` 对 #f7f6f3 背景 3.35:1、对白面板 3.63:1（计算值），均低于 web-ui 要求的 4.5:1；加深 muted 色值并复算 |
-| 前端测试口径与入口 | architecture §5 已改述现状；仍缺 IME/禁用条件用例，Makefile 无 vitest 目标、AGENTS Commands 无前端测试命令（package.json 已有 `test: vitest run`） |
+| 前端用例缺口 | `make web-test` 与 AGENTS 命令已补；仍缺 IME 组合态、发送禁用条件两条用例（分帧器已有 5 条） |
 | IME 防护 Safari 时序 | `composing \|\| event.isComposing` 在 Safari 下 compositionend 先于 keydown，选字后最后一次 Enter 可能误发（静态推断，未真浏览器验证）；补 `keyCode === 229` 判断并实测 |
 | compose `env_file` 必需 | `docker-compose.yml:7` 缺 `.env` 时 `docker compose up` 直接报错，与零配置启动叙事冲突；改 `required: false` 或文档注明先 `cp .env.example .env` |
 | 导入先查后插无并发保护 | `bank.py:_import_one` 的 exists 检查与 insert 非原子：并发导入同一文件时一方 IntegrityError 回滚整文件（违反「已成功条目保持入库」）。改逐条 savepoint 或捕获 IntegrityError 记为 skipped |
-| InterviewScore 缺画像快照列 | report 规格 MUST 记录 `profile_snapshot`，`models.py` 只有 weights_json 无处存快照；加列（JSON 串）并同步重建测试库 |
 
 ## P3（产品扩展，暂不做）
 

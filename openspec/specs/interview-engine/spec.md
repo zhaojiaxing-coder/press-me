@@ -210,6 +210,7 @@ HTTP 是会话能力的唯一入口；CLI 只承担文件系统批量导入（�
 | GET | `/api/sessions/{id}` | — | `SessionView`（turns 全量） |
 | POST | `/api/sessions/{id}/answer` | `{answer: str}` | `text/event-stream`（feedback / done / question / error） |
 | POST | `/api/sessions/{id}/finish` | — | `{state: "finished"}` |
+| GET | `/api/meta` | — | `MetaView`（分制 / 权重 / 阈值 / 各类上限） |
 
 ```
 SessionView    = {id, state, interview_type, strategy, profile_id, turns[], current_question?}
@@ -225,6 +226,9 @@ DonePayload     = {turn_index, verdict?, evaluation_failed, next{action}}
                   verdict = {scores{key: score}, decision, reason, feedback}
                   evaluation_failed = true 时 verdict 为 null
 QuestionPayload = {turn_index, question_text, parent_turn_id?}
+MetaView        = {max_answer_chars, max_questions, max_followup_depth, max_context_tokens,
+                   rubric{version, scale_min, scale_max, weak, strong, min_samples,
+                          dimensions[{key, display, weight}]}}
 FeedbackPayload = {content}        # 增量片段，拼接后等于 verdict.feedback
 ErrorPayload    = {code, message, retryable}
 ```

@@ -45,6 +45,19 @@ async function runImport(): Promise<void> {
   }
 }
 
+async function toggleExcluded(item: QuestionView): Promise<void> {
+  try {
+    const updated = await api<QuestionView>(`/questions/${item.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ excluded: !item.excluded }),
+    })
+    item.excluded = updated.excluded
+    await refreshStats()
+  } catch (err) {
+    importError.value = err instanceof ApiError ? err.message : String(err)
+  }
+}
+
 onMounted(() => {
   void refreshStats()
   void refreshList()
@@ -134,6 +147,7 @@ onMounted(() => {
             <th>难度</th>
             <th>来源</th>
             <th>状态</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -146,6 +160,11 @@ onMounted(() => {
               <span v-if="item.excluded" class="tag bad">已排除</span>
               <span v-else-if="item.embedded" class="tag strong">已嵌入</span>
               <span v-else class="tag">仅 BM25</span>
+            </td>
+            <td style="text-align: right">
+              <button class="btn ghost" @click="toggleExcluded(item)">
+                {{ item.excluded ? '恢复' : '排除' }}
+              </button>
             </td>
           </tr>
         </tbody>

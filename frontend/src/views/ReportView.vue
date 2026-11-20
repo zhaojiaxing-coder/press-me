@@ -9,7 +9,7 @@ import type { ECharts } from 'echarts/core'
 import { api } from '../api/client'
 import { useResource } from '../composables/useResource'
 import EmptyState from '../components/EmptyState.vue'
-import type { ReportView } from '../api/types'
+import type { MetaView, ReportView } from '../api/types'
 
 const route = useRoute()
 const fromRoute = Number(route.params.id)
@@ -19,6 +19,16 @@ const chartEl = ref<HTMLElement | null>(null)
 echarts.use([RadarChart, CanvasRenderer])
 
 let chart: ECharts | null = null
+
+// 分制由后端下发（rubric 可配置），前端只做兜底，不硬编码 5
+const scaleMax = ref(5)
+void api<MetaView>('/meta')
+  .then((meta) => {
+    scaleMax.value = meta.rubric.scale_max
+  })
+  .catch(() => {
+    /* meta 不可用时仅影响雷达外圈刻度，不影响分数本身 */
+  })
 
 const { data: report, loading, error, refresh } = useResource<ReportView>(() => {
   const id = sessionId.value
@@ -34,7 +44,7 @@ async function draw(view: ReportView): Promise<void> {
   chart ??= echarts.init(chartEl.value)
   chart.setOption({
     radar: {
-      indicator: view.dimensions.map((dim) => ({ name: dim.display, max: 5 })),
+      indicator: view.dimensions.map((dim) => ({ name: dim.display, max: scaleMax.value })),
       radius: '64%',
       axisName: { color: '#6b6862', fontSize: 11 },
       splitLine: { lineStyle: { color: '#e3e0d8' } },
@@ -185,6 +195,15 @@ onBeforeUnmount(() => {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div class="card">
+        <div class="card-title">面试官综合评语</div>
+        <p v-if="report.comments" style="white-space: pre-wrap">{{ report.comments }}</p>
+        <p v-else class="muted">无</p>
+        <p class="muted" style="margin-top: 10px; font-size: 12px">
+          均分不含评估失败轮；分制 {{ scaleMax }} 分制，权重与阈值取自后端 rubric 配置。
+        </p>
       </div>
 
       <div class="card">

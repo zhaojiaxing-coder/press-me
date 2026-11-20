@@ -3,10 +3,12 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 
 import Bubble from '../components/Bubble.vue'
 import EmptyState from '../components/EmptyState.vue'
+import { api } from '../api/client'
+import type { MetaView } from '../api/types'
 import { useSessionStore } from '../stores/session'
 
-/** 单条回答上限（前端约束，见 web-ui 规格「回答输入约束」）。 */
-const MAX_ANSWER_CHARS = 8000
+/** 单条回答上限由后端下发（/api/meta），前端不硬编码。 */
+const maxAnswerChars = ref(8000)
 
 const store = useSessionStore()
 const answer = ref('')
@@ -15,7 +17,7 @@ const scroller = ref<HTMLElement | null>(null)
 const textarea = ref<HTMLTextAreaElement | null>(null)
 const pinned = ref(true)
 
-const remaining = computed(() => MAX_ANSWER_CHARS - answer.value.length)
+const remaining = computed(() => maxAnswerChars.value - answer.value.length)
 const canSubmit = computed(() => store.canSend && answer.value.trim().length > 0 && remaining.value >= 0)
 
 const stateLabel = computed(
@@ -76,6 +78,14 @@ watch(
 onMounted(() => {
   void scrollToBottom(true)
   textarea.value?.focus()
+
+  void api<MetaView>('/meta')
+    .then((meta) => {
+      maxAnswerChars.value = meta.max_answer_chars
+    })
+    .catch(() => {
+      /* meta 不可用时保留 8000 默认值，后端仍会校验 */
+    })
 })
 </script>
 
@@ -148,7 +158,7 @@ onMounted(() => {
       <textarea
         ref="textarea"
         v-model="answer"
-        :maxlength="MAX_ANSWER_CHARS"
+        :maxlength="maxAnswerChars"
         :disabled="!store.canSend"
         placeholder="Enter 发送 · Shift+Enter 换行（输入法选字时的回车不会误发）"
         @keydown="onKeydown"

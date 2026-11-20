@@ -131,7 +131,7 @@ URL 导入 SHALL 经 `POST /api/bank/import {channel: "url", target: <地址>}` 
 #### Scenario: 嵌入缺失或服务不可用时的降级
 
 - **WHEN** 题目尚未嵌入（`embedding` 为空）或嵌入服务当前不可用
-- **THEN** 检索自动退化为纯 BM25 通道，结果可用且不报错，降级 MUST 在响应 `notes[]` 留痕（`SearchResult.notes`）
+- **THEN** 检索自动退化为纯 BM25 通道，结果可用且不报错；降级 MUST 双留痕——服务端 WARNING 日志（供事后排查）与响应 `notes[]`（供调用方即时判断）。两者缺一视为未实现
 
 #### Scenario: 空库检索
 
@@ -182,7 +182,7 @@ CLI 只保留文件系统批量导入：`pressme import <文件|目录>` ≡ `PO
 | GET | `/api/search` | query: `q`（必填）、`topic?`、`limit=20` | `SearchResult`（见下） |
 
 ```
-ImportResult  = {channel, added, skipped, failed[{target, reason}]}
+ImportResult  = {channel, added, skipped, failed[{target, reason}], auto_embed}
 QuestionView  = {id, title, body, answer?, topic, difficulty, source,
                  tags[], excluded, embedded}
 SearchResult  = {query, degraded, notes[], hits[{question: QuestionView,
@@ -190,5 +190,7 @@ SearchResult  = {query, degraded, notes[], hits[{question: QuestionView,
 ```
 
 `SearchResult.degraded = true` 表示向量通道缺席（题目未嵌入或服务不可用），此时 `channels` 只含 `bm25`；`sources` 为同一 `content_hash` 合并后的来源列表。
+
+`ImportResult.auto_embed` 取值 `not_requested` / `skipped`：自动嵌入未实现时不得因该字段拒绝整批导入，MUST 照常入库并如实标注 `skipped`。
 
 部分失败 MUST 以 `failed[]` 逐条返回原因，已成功条目 MUST 保持入库（不因单条失败回滚整批）。

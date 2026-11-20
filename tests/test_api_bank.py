@@ -87,13 +87,17 @@ def test_exclude_batch_restore_via_excluded_false(temp_db: None) -> None:
     assert client.get("/api/search", params={"q": "JVM"}).json()["hits"]
 
 
-def test_import_auto_embed_true_is_explicitly_unimplemented(temp_db: None) -> None:
+def test_import_auto_embed_is_skipped_not_rejected(temp_db: None) -> None:
+    """自动嵌入未实现不应连累导入：整批照常入库，响应如实标注 skipped。"""
     client = TestClient(app)
     resp = client.post(
         "/api/bank/import", json={"channel": "file", "target": JVM, "auto_embed": True}
     )
-    assert resp.status_code == 501
-    assert "嵌入" in resp.json()["detail"]
+
+    assert resp.status_code == 200
+    assert resp.json()["added"] == 3
+    assert resp.json()["auto_embed"] == "skipped"
+    assert client.get("/api/bank/stats").json()["total"] == 3
 
 
 def test_patch_unknown_question_is_404(temp_db: None) -> None:

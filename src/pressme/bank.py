@@ -5,6 +5,7 @@ CLI 与 HTTP 都只调本模块，两端口径一致（规格「HTTP 接口」�
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,6 +19,8 @@ from pressme.ingest.base import ImporterError
 from pressme.ingest.local_file import LocalFileImporter
 from pressme.models import Question
 from pressme.retrieve.hybrid import Candidate, rank
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -268,6 +271,12 @@ def search(query: str, *, topic: str | None = None, limit: int = 20) -> SearchOu
             )
             for hit in result.hits
             if hit.id in by_id
+        )
+
+    if result.degraded:
+        # 降级双留痕：日志供事后排查，notes 供调用方即时判断
+        logger.warning(
+            "检索降级为纯 BM25：%s（候选 %d 条）", result.degraded_reason, len(candidates)
         )
 
     return SearchOutcome(hits=hits, degraded=result.degraded, notes=result.notes)

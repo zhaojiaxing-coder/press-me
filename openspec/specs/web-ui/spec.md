@@ -27,6 +27,7 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 
 | 资源 | 端点 | 归属 | 状态 |
 |---|---|---|---|
+| 运行期口径（分制 / 权重 / 字数与主问题上限） | `GET /api/meta` | interview-engine | 契约已定义，端点已实现 |
 | 会话启动 / 恢复 / 结束 / 列表 | `POST /api/sessions`、`GET /api/sessions/{id}`、`POST /api/sessions/{id}/finish`、`GET /api/sessions` | interview-engine | 契约已定义（该规格「HTTP 接口」节）；仅 `POST /sessions` 占位 501，其余未注册 |
 | 回答提交（SSE） | `POST /api/sessions/{id}/answer` | interview-engine | 契约已定义；端点占位 501 |
 | 报告 | `GET /api/sessions/{id}/report`、`GET /api/reports`、`POST /api/sessions/{id}/report/regen` | report | 契约已定义；仅 `GET /sessions/{id}/report` 占位 501，其余未注册 |
@@ -125,7 +126,7 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 
 报告页 MUST 包含：总分与各维度均分、维度雷达图、按专题的强弱项表、逐轮摘要（题 / 得分 / 决策）、综合评语、改进建议、数据缺失小节。
 
-页面 MUST 显式标注「均分不含评估失败轮」，MUST 展示题库覆盖不足时的实际覆盖题数。雷达图的分制上限 MUST 取自 rubric 配置（经 API 返回），MUST NOT 硬编码。前端 MUST NOT 重算均分、总分或强弱项判定，一律渲染 API 返回值——口径只允许存在于后端一处。
+页面 MUST 显式标注「均分不含评估失败轮」，MUST 展示题库覆盖不足时的实际覆盖题数。雷达图的分制上限 MUST 取自 rubric 配置（经 `GET /api/meta` 返回），MUST NOT 硬编码。前端 MUST NOT 重算均分、总分或强弱项判定，一律渲染 API 返回值——口径只允许存在于后端一处。
 
 #### Scenario: 含失败轮的报告
 

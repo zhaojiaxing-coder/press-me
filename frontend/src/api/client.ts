@@ -104,7 +104,8 @@ export async function streamAnswer(
         }
         case 'done': {
           done = true
-          handlers.onDone?.(parseData<DonePayload>(event) ?? {})
+          const payload = parseData<DonePayload>(event)
+          if (payload) handlers.onDone?.(payload)
           break
         }
         case 'error': {

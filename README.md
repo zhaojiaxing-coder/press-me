@@ -12,6 +12,8 @@
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT">
 </p>
 
+> 存储现状：骨架期为 SQLite（`PRESSME_DB_PATH`），目标形态是 PostgreSQL 16 + pgvector，迁移见 [docs/architecture.md §6](docs/architecture.md)。
+
 ## 为什么做这个项目
 
 市面上的 mock interview 工具大多是通用聊天式：不接你的个人语料、不追问答细节、不给可度量的反馈。press-me 的三个立身点：
@@ -29,7 +31,7 @@
 | 面试引擎 | 显式状态机（可中断恢复）+ 结构化 rubric 评估 + 可插拔出题/追问策略 | 规格完成；协议骨架就位 |
 | 面试报告 | 维度均分、专题强弱项、逐轮摘要、改进建议，Markdown 持久化 | 规格完成，待实现 |
 | 面试工作台 | Vue 3 + TS 单页：会话流式对话、报告雷达与逐轮回看、题库与画像管理 | 外壳与五视图已实现；题库接口已联通，面试 / 报告待落地 |
-| LLM 抽象 | Provider 协议 + DashScope/Ollama 双实现 + 录放 mock，测试全离线 | 协议与错误层级已实现；供应商实现待落地 |
+| LLM 抽象 | Provider 协议 + DashScope/Ollama 双实现 + 录放 mock，测试全离线 | 协议与错误层级已实现；供应商与录放 mock 待落地（`tests/conftest.py` 现有按次出队的 FakeLLM 不是录放 mock） |
 | 嵌入抽象 | EmbeddingProvider 协议 + DashScope/Ollama 双实现 + 确定性 mock，维度一致性校验 | 规格完成，待实现 |
 
 ## 快速开始

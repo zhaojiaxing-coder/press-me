@@ -26,6 +26,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 cd frontend && npm ci && npm run build    # 产物 → src/pressme/web/dist/
 cd frontend && npm run dev                # Vite :5173，/api 代理到 :8000
 cd frontend && npm run type-check         # vue-tsc --noEmit
+cd frontend && npm test                   # vitest（SSE 分帧）
 ```
 
 ## Tech stack

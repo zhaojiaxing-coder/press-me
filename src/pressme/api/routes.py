@@ -12,7 +12,8 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from pressme import bank
+from pressme import bank, rubric
+from pressme.config import settings
 from pressme.ingest.base import ImporterError
 from pressme.models import Question
 
@@ -38,6 +39,7 @@ class ImportResultModel(BaseModel):
     added: int
     skipped: int
     failed: list[FailedItemModel]
+    auto_embed: str = "not_requested"
 
 
 class TopicCountModel(BaseModel):
@@ -86,6 +88,30 @@ class HitModel(BaseModel):
     sources: list[str]
 
 
+class DimensionMeta(BaseModel):
+    key: str
+    display: str
+    weight: float
+
+
+class RubricMeta(BaseModel):
+    version: str
+    scale_min: int
+    scale_max: int
+    weak: float
+    strong: float
+    min_samples: int
+    dimensions: list[DimensionMeta]
+
+
+class MetaModel(BaseModel):
+    max_answer_chars: int
+    max_questions: int
+    max_followup_depth: int
+    max_context_tokens: int
+    rubric: RubricMeta
+
+
 class SearchModel(BaseModel):
     query: str
     degraded: bool
@@ -116,6 +142,33 @@ def health() -> dict[str, str]:
     return {"status": "ok", "stage": "question-bank"}
 
 
+@router.get("/meta", response_model=MetaModel)
+def get_meta() -> MetaModel:
+    """前端运行期需要的口径：字数上限、主问题上限、rubric 分制与权重。
+
+    这些值只允许后端下发，前端不得硬编码（否则改配置就得重新构建）。
+    """
+    config = rubric.load()
+    return MetaModel(
+        max_answer_chars=settings.max_answer_chars,
+        max_questions=settings.max_questions,
+        max_followup_depth=settings.max_followup_depth,
+        max_context_tokens=settings.max_context_tokens,
+        rubric=RubricMeta(
+            version=config.version,
+            scale_min=config.scale_min,
+            scale_max=config.scale_max,
+            weak=config.weak,
+            strong=config.strong,
+            min_samples=config.min_samples,
+            dimensions=[
+                DimensionMeta(key=item.key, display=item.display, weight=item.weight)
+                for item in config.dimensions
+            ],
+        ),
+    )
+
+
 # ---------- 题库 ----------
 
 
@@ -129,9 +182,6 @@ def import_corpus(payload: ImportRequest) -> ImportResultModel:
                 "（规格：question-bank「外部 URL 导入」/「飞书文档同步」）"
             ),
         )
-    if payload.auto_embed:
-        raise HTTPException(status_code=501, detail="自动嵌入待实现（规格：embedding-provider）")
-
     try:
         report = bank.import_path(payload.target)
     except ImporterError as exc:
@@ -142,6 +192,8 @@ def import_corpus(payload: ImportRequest) -> ImportResultModel:
         added=report.added,
         skipped=report.skipped,
         failed=[FailedItemModel(target=item.where, reason=item.reason) for item in report.failed],
+        # 自动嵌入未实现：不因一个可选字段拒绝整批导入，如实标注未执行
+        auto_embed="skipped" if payload.auto_embed else "not_requested",
     )
 
 

@@ -136,6 +136,8 @@ class InterviewScore(Base):
     # 生成时的维度权重快照，保证权重调整后历史分数仍可比
     weights_json: Mapped[str] = mapped_column(Text, default="{}")
     rubric_version: Mapped[str] = mapped_column(String(20), default="1")
+    # 生成时的画像快照（skills / projects JSON），使画像后续编辑不污染历史对比
+    profile_snapshot: Mapped[str] = mapped_column(Text, default="{}")
     scored_turns: Mapped[int] = mapped_column(Integer, default=0)
     failed_turns: Mapped[int] = mapped_column(Integer, default=0)
     tokens_in: Mapped[int] = mapped_column(Integer, default=0)

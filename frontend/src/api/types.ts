@@ -66,6 +66,8 @@ export interface ReportView {
   comments: string
   suggestions: { text: string; turn_index?: number | null }[]
   missing_turns: number[]
+  weights?: Record<string, number>
+  profile_snapshot?: Record<string, unknown>
   coverage: { asked: number; exhausted: boolean }
   tokens?: { input: number; output: number; estimated_turns: number[] }
 }
@@ -113,16 +115,41 @@ export interface ProfileView {
   created_at: string
 }
 
-/** SSE done 事件的载荷形态（见 interview-engine「流式交互」）。 */
+/** SSE done 事件的载荷（契约见 interview-engine「HTTP 接口」的事件载荷段）。 */
 export interface DonePayload {
-  turn_index?: number
+  turn_index: number
   verdict?: {
     scores?: Record<string, number>
     decision?: Decision
     reason?: string
     feedback?: string
   }
-  next?: { action: Decision; question?: string }
+  evaluation_failed: boolean
+  next: { action: Decision }
+}
+
+/** SSE question 事件：下一题文本，恒在 done 之后到达。 */
+export interface QuestionPayload {
+  turn_index: number
+  question_text: string
+  parent_turn_id?: number | null
+}
+
+/** 运行期口径（/api/meta）：前端不得硬编码分制与字数上限。 */
+export interface MetaView {
+  max_answer_chars: number
+  max_questions: number
+  max_followup_depth: number
+  max_context_tokens: number
+  rubric: {
+    version: string
+    scale_min: number
+    scale_max: number
+    weak: number
+    strong: number
+    min_samples: number
+    dimensions: { key: string; display: string; weight: number }[]
+  }
 }
 
 export interface ErrorPayload {

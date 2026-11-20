@@ -5,7 +5,7 @@
   --line-soft: #eeebe4;
   --ink: #2c2c2a;
   --ink-soft: #55524c;
-  --muted: #8a867e;
+  --muted: #6b6862;  /* 5.14:1 on --bg, 5.55:1 on panel（原 #8a867e 仅 3.35:1） */
   --accent: #993c1d;
   --accent-soft: #f4e7e2;
   --candidate: #eef3fb;

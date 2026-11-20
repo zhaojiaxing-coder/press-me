@@ -1,4 +1,4 @@
-.PHONY: setup test lint serve web web-dev web-check clean
+.PHONY: setup test lint serve web web-dev web-check web-test reset-db clean
 
 setup:
 	python3.12 -m venv .venv
@@ -15,6 +15,11 @@ lint:
 serve:
 	.venv/bin/uvicorn pressme.api.main:app --reload --port 8000
 
+# 模型结构变更后（新增列/唯一键）须重建；旧库不会被 create_all 自动迁移
+reset-db:
+	rm -f data/pressme.db
+	.venv/bin/python scripts/seed_samples.py
+
 # 前端（需 Node 22+）；未构建时 `GET /` 返回构建提示页
 web:
 	cd frontend && npm ci && npm run build
@@ -24,6 +29,9 @@ web-dev:
 
 web-check:
 	cd frontend && npm run type-check
+
+web-test:
+	cd frontend && npm test
 
 clean:
 	rm -rf .venv .mypy_cache .ruff_cache .pytest_cache
