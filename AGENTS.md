@@ -7,9 +7,9 @@
 python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/python scripts/seed_samples.py          # 灌 20 条示例题
 
-# 测试（全离线：LLM 走 mock provider，无网络无密钥）
-.venv/bin/pytest -q                               # 全量
-.venv/bin/pytest tests/test_engine.py -q          # 单文件
+# 测试（全离线：LLM 走 mock provider，嵌入走确定性 mock，无网络无密钥）
+.venv/bin/pytest -q                               # 全量（当前仅 conftest，用例随实现产出）
+.venv/bin/pytest tests/<file>.py -q               # 单文件
 .venv/bin/pytest -k follow_up_limit -q            # 单个用例
 
 # 检查（提交前必须全过）
@@ -28,13 +28,13 @@ Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL/pgvector · DashScop
 
 ## 行为契约
 
-现行规格：`openspec/specs/`（5 能力，SHALL/WHEN-THEN 写法）。动手前读对应能力规格与 `docs/architecture.md` 的扩展点表。规格阶段已完成，实现顺序：question-bank → llm-provider → interview-engine → resume-profile → report。
+现行规格：`openspec/specs/`（6 能力，SHALL/WHEN-THEN 写法）。动手前读对应能力规格与 `docs/architecture.md` 的扩展点表。规格阶段已完成，实现顺序：question-bank（含 SQLite → PostgreSQL/pgvector 存储迁移）→ llm-provider → embedding-provider → interview-engine → resume-profile → report。骨架与目标形态的差距清单见 `docs/architecture.md` §6。
 
 ## ✅ Always
 
 - 新功能先在 `openspec/changes/` 建变更（proposal → specs → tasks），规格 review 通过再写码
 - 新增能力走扩展点：新文件 + 注册表登记。`session.py` / `grader.py` 出现具体业务细节（选题规则、维度名、供应商 import）即架构退化
-- 兜底规则各配至少一个单测：追问 ≤3 层、轮数上限 12、`evaluation_failed` 不中断且不计均分
+- 兜底规则各配至少一个单测：追问 ≤3 层、主问题上限 12（追问不计入）、`evaluation_failed` 不中断且不计均分、会话内不重题、题库耗尽收尾、`excluded` 题不召回
 - 提交前 `ruff` + `mypy` + `pytest` 全绿；只 `git add <明确路径>`，提交后 `git status` 确认清零
 
 ## ⚠️ Ask first

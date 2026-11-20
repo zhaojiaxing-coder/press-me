@@ -39,14 +39,14 @@ press-me 是一个**技术面试模拟器**：把个人简历与技术题库灌�
 | 6 | 存储后端 | `src/pressme/db.py` | SQLAlchemy repository 模式 | 换连接串即可（当前 PostgreSQL + pgvector） |
 | 7 | API 功能面 | `src/pressme/api/` | FastAPI router 按能力拆分 | 1 个 router 文件 + 挂载 |
 | 8 | 报告导出格式 | `src/pressme/engine/report/` | 渲染器协议（当前 Markdown） | 1 个渲染器文件 |
-| 9 | Embedding 供应商 | `src/pressme/embedding/` | `EmbeddingProvider` 协议：`embed(texts) -> list[vector]`（默认 DashScope `text-embedding-v3` 1024 维，可切本地 Ollama） | 1 个文件 + 注册表登记 |
+| 9 | Embedding 供应商 | `src/pressme/embedding/` | `EmbeddingProvider` 协议（见 embedding-provider 规格）：`embed(texts) -> list[vector]`，维度由 provider 声明（默认 DashScope `text-embedding-v3` 1024 维，可切本地 Ollama） | 1 个文件 + 注册表登记 |
 
 **反模式（明确禁止）**：在 `session.py` / `grader.py` 里写具体选题规则、在引擎里 import 供应商 SDK、在代码里硬编码评分维度名。这三处出现具体业务细节即视为架构退化。
 
 ## 范围边界（明确不做的）
 
 - **不做通用爬虫**：外部题库通过「一次性离线导入」进入本地库，运行时绝不抓取第三方网站（反爬、版权、稳定性三重风险）。
-- **不做 HR/行为面**：本期只做技术面（八股追问 + 简历项目深挖）。飞书同步仍全量拉取语料，但 HR 面文档打标后不参与出题。
+- **不做 HR/行为面**：本期只做技术面（八股追问 + 简历项目深挖）。飞书同步仍全量拉取语料，但 HR 面文档经排除标记（question-bank 规格「题目排除标记」）后不参与出题。
 - **不做多用户/账号体系**：单人本地工具，无登录。
 - **不做 RAG 式文档问答**：检索结果用于「选题」而非「喂给 LLM 生成答案」。向量检索的职责限定在简历技能点 ↔ 题库语义匹配（契约见 question-bank 规格），不建设通用问答、摘要等生成型能力。
 
@@ -57,10 +57,11 @@ press-me 是一个**技术面试模拟器**：把个人简历与技术题库灌�
 | Question | 题库中的一道题：题干、参考答案、标签（专题/难度）、来源 |
 | Profile | 从简历解析出的候选人画像：技能列表、项目列表（名称/职责/技术栈/亮点） |
 | Session | 一次面试会话：由 Profile 选题策略驱动，含多轮 Q&A |
-| Turn | 一轮问答：面试官提问 → 候选人回答 → 评估与决策 |
+| Turn | 一轮问答：面试官提问 → 候选人回答 → 评估与决策。追问也是 Turn，但不计入主问题数上限 |
+| 主问题 | 非追问的新题。会话上限（`PRESSME_MAX_QUESTIONS`，默认 12）按主问题数计，追问每父题 ≤3 层 |
 | Follow-up | 面试官基于当前回答的追问（细节/原理/场景变体） |
-| Rubric | 评分维度结构：准确性、深度、表达、真实性，各 1-5 分 |
+| Rubric | 评分维度结构，`config/rubric.yaml` 配置驱动，默认四维：准确性、深度、表达、真实性，各 1-5 分 |
 | Verdict | 单轮评估的结构化结论：分数 + 决策（追问/换题/结束）+ 理由 |
 | Corpus | 本地语料库：导入的题目集合，与代码分离存放 |
-| Embedding | 题目的向量表示（1024 维，DashScope `text-embedding-v3`），存于 pgvector `vector` 列，用于语义召回 |
+| Embedding | 题目的向量表示，维度由 EmbeddingProvider 声明（默认 DashScope `text-embedding-v3` = 1024），存于 pgvector `vector` 列，用于语义召回 |
 | RRF | Reciprocal Rank Fusion：多路检索结果按排名倒数加权融合（`score = Σ 1/(k+rank)`，k=60），免分数归一化 |

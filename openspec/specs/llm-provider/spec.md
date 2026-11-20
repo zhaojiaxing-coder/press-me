@@ -2,13 +2,13 @@
 
 ## Purpose
 
-把所有模型调用收敛到单一抽象接口之后，使引擎不绑定任何具体 LLM 供应商，测试可用录放 mock 完全离线运行，且未来切换或新增供应商的成本为一个文件。本规格定义抽象契约、内置实现与配置方式。
+把所有模型调用收敛到单一抽象接口之后，使引擎不绑定任何具体 LLM 供应商，测试可用录放 mock 完全离线运行，且未来切换或新增供应商的成本为一个文件。本规格定义抽象契约、内置实现与配置方式。向量嵌入模型的抽象独立为 embedding-provider 规格。
 
 ## Requirements
 
 ### Requirement: 统一抽象接口
 
-系统 MUST 定义 `LLMProvider` 协议，至少包含：`chat(messages, *, json_mode=False, temperature=0.7) -> str` 与 `stream_chat(messages) -> Iterator[str]` 两个方法。引擎、评估、报告生成等所有消费方 MUST 仅依赖此协议，禁止 import 任何具体供应商 SDK。
+系统 MUST 定义 `LLMProvider` 协议，至少包含：`chat(messages, *, json_mode=False, temperature=0.7) -> ChatResponse` 与 `stream_chat(messages) -> Iterator[str]` 两个方法。`ChatResponse` 为值对象：`content: str`（响应文本）+ `raw: dict`（供应商原始响应，供日志与录放）。引擎、评估、报告生成等所有消费方 MUST 仅依赖此协议，禁止 import 任何具体供应商 SDK。
 
 #### Scenario: 消费方只面向协议编程
 

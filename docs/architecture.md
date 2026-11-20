@@ -10,9 +10,10 @@
 │         engine/grader.py（rubric 评估）                │
 │         engine/strategies/（出题与追问，可插拔）         │
 │         engine/types/（面试类型，可插拔）                │
+│         engine/report/（报告渲染，可插拔）               │
 ├─────────────────────────────────────────────────────┤
 │ 能力层  ingest/（三通道导入）  retrieve/（混合检索）     │
-│         resume（画像）        report（报告渲染）        │
+│         resume（画像）                                │
 ├─────────────────────────────────────────────────────┤
 │ 抽象层  llm/base.py（LLMProvider 协议）               │
 │         llm/dashscope.py · llm/ollama.py · llm/mock.py│
@@ -60,6 +61,7 @@ POST /sessions/{id}/answer
   → grader.py：LLMProvider.chat(json_mode=True) → Verdict JSON
   → strategies[default].follow_up / next_question（消费 Verdict）
   → SSE 推流：feedback（评估文字）→ done（verdict + 下一动作）
+     question 事件仅用于开场首题与中断恢复重发
 ```
 
 ## 3. 关键设计决策
@@ -76,7 +78,7 @@ POST /sessions/{id}/answer
 
 ## 4. 扩展点与新增路径
 
-按 `openspec/project.md` 扩展点表的落地结构：
+按 `openspec/project.md` 扩展点表的落地结构。**以下为目标结构**：当前为规格阶段骨架，协议与注册表已就位（`llm/base`、`ingest/base`、`strategies/base`、`types/base`、`report/base`），具体实现待按规格落地；存储暂为 SQLite，迁移见 §6。
 
 ```
 src/pressme/
@@ -105,13 +107,15 @@ src/pressme/
 ├── embedding/
 │   ├── base.py            # EmbeddingProvider 协议 + 注册表
 │   ├── dashscope.py       # 默认实现（text-embedding-v3，1024 维）
-│   └── ollama.py          # 本地实现
+│   ├── ollama.py          # 本地实现
+│   └── mock.py            # 确定性 mock（hash 派生固定向量，测试用）
 ├── retrieve/
-│   ├── bm25.py            # 关键词通道（无外部依赖）
+│   ├── bm25.py            # 关键词通道（中文 bigram + ASCII 按词，无外部依赖）
 │   ├── vector.py          # 向量通道（pgvector 余弦）
 │   └── hybrid.py          # RRF 融合 + content_hash 去重 + 降级
 ├── api/routes.py          # router 挂载点
 └── db.py                  # models + repository
+config/rubric.yaml         # 评分维度与强弱项阈值（扩展点 #5，配置驱动）
 ```
 
 **新增一个 LLM 供应商**：`llm/` 加一个实现文件 → `base.py` 注册表加一行 → `.env.example` 补说明。引擎零修改。
@@ -125,12 +129,20 @@ src/pressme/
 |---|---|---|
 | 导入解析 |  fixtures 样本文件（md/xml/HTML）→ 断言 Question 字段 | 否 |
 | 检索 | 种子题库 + mock embedding（固定向量）→ 断言两通道排序、RRF 融合、去重与降级行为 | 否 |
-| 面试引擎 | MockProvider 录放 → 断言状态迁移、兜底规则（追问上限/轮数上限） | 否 |
+| 嵌入 | MockEmbeddingProvider（hash 派生确定性向量）→ 断言批量顺序、维度一致性校验、失败降级 | 否 |
+| 面试引擎 | MockProvider 录放 → 断言状态迁移、兜底规则（追问上限/主问题上限/不重题/耗尽收尾） | 否 |
 | 报告 | 构造 turns → 断言结构与失败轮排除 | 否 |
 | API | FastAPI TestClient + mock provider | 否 |
 
-测试基线原则：每条「兜底规则」（追问 ≤3 层、轮数上限、evaluation_failed 不中断、嵌入失败降级 BM25）必须有对应用例；对声称的守卫，变异测试验证（种假违规 → 测试翻红）。
+测试基线原则：每条「兜底规则」（追问 ≤3 层、主问题上限、evaluation_failed 不中断、嵌入失败降级 BM25、会话内不重题、题库耗尽收尾、excluded 题不召回）必须有对应用例；对声称的守卫，变异测试验证（种假违规 → 测试翻红）。
 
-## 6. 部署形态
+## 6. 部署形态与实现状态
 
-单人本地工具：`docker compose up` 一键起（API + PostgreSQL/pgvector 两服务），PG 数据落盘卷。CI：Gitee GO 跑 ruff + mypy --strict + pytest（全离线，检索测试用 mock embedding，不调真实嵌入 API）。
+**目标形态**：单人本地工具，`docker compose up` 一键起 API + PostgreSQL/pgvector 两服务，PG 数据落盘卷。CI：Gitee GO 跑 ruff + mypy --strict + pytest（全离线，LLM 走录放 mock、嵌入走确定性 mock，不调真实 API）。
+
+**当前骨架与目标的差距**（实现 question-bank 时一并收口，此前部署文件不代表目标形态）：
+
+- 存储暂为 SQLite：`db.py` 写死 `sqlite:///`，`config.py` 只有 `db_path`；需改为 `PRESSME_DB_URL` 可配、默认 PostgreSQL，`Question` 补 `embedding` / `embedded_at` / `excluded` 列；
+- `docker-compose.yml` 现为单服务、`Dockerfile` 用 `PRESSME_DB_PATH`，均为骨架期产物；需补 pgvector 服务并改连接串；
+- CLI 现为扁平占位命令（`import-file` / `sync` / `profile` 等），需对齐规格命令树：`import file|url`、`sync feishu`、`profile import|edit|show`、`embed`、`bank exclude|include`、`interview start|resume|end|list`、`report regen|list`；
+- `config.py` 的 `max_turns` 需更名 `max_questions`（上限按主问题数计，见 interview-engine 规格）；`InterviewScore` 的四固定列需改为跟随 rubric 配置的 JSON 存储（扩展点 #5「改配置零代码」）。

@@ -20,13 +20,14 @@
 
 ## 功能总览
 
-| 模块 | 能力 |
-|---|---|
-| 题库管理 | 三通道导入（本地 md/xml、飞书文档增量同步、外部 URL 一次性导入）→ 统一 schema → BM25 + pgvector 混合检索（RRF 融合） |
-| 简历画像 | PDF 本地解析 → 技能 + 项目结构，支持人工校正；无画像时降级为通用题库模式 |
-| 面试引擎 | 显式状态机（可中断恢复）+ 结构化 rubric 评估 + 可插拔出题/追问策略 |
-| 面试报告 | 维度均分、专题强弱项、逐轮摘要、改进建议，Markdown 持久化 |
-| LLM 抽象 | Provider 协议 + DashScope/Ollama 双实现 + 录放 mock，测试全离线 |
+| 模块 | 能力 | 状态 |
+|---|---|---|
+| 题库管理 | 三通道导入（本地 md/xml、飞书文档增量同步、外部 URL 一次性导入）→ 统一 schema → BM25 + pgvector 混合检索（RRF 融合） | 规格完成；示例题灌入可用，导入与检索待实现 |
+| 简历画像 | PDF 本地解析 → 技能 + 项目结构，支持人工校正；无画像时降级为通用题库模式 | 规格完成，待实现 |
+| 面试引擎 | 显式状态机（可中断恢复）+ 结构化 rubric 评估 + 可插拔出题/追问策略 | 规格完成；协议骨架就位 |
+| 面试报告 | 维度均分、专题强弱项、逐轮摘要、改进建议，Markdown 持久化 | 规格完成，待实现 |
+| LLM 抽象 | Provider 协议 + DashScope/Ollama 双实现 + 录放 mock，测试全离线 | 协议与错误层级已实现；供应商实现待落地 |
+| 嵌入抽象 | EmbeddingProvider 协议 + DashScope/Ollama 双实现 + 确定性 mock，维度一致性校验 | 规格完成，待实现 |
 
 ## 快速开始
 
@@ -37,6 +38,8 @@ make setup     # 建环境 + 灌 20 条示例题（无需任何 API Key）
 make serve     # http://localhost:8000
 ```
 
+> 骨架阶段可体验：示例题灌入、`/api/health` 与交互骨架页；面试对话链路尚未实现（见「当前状态」）。
+
 配置模型供应商（可选，示例题模式可用 mock 跑通全流程）：
 
 ```bash
@@ -44,7 +47,7 @@ cp .env.example .env
 # 编辑 .env：PRESSME_LLM_PROVIDER=dashscope + PRESSME_DASHSCOPE_API_KEY=...
 ```
 
-导入你自己的语料（真实语料只落本地库，不进仓库）：
+导入你自己的语料（**目标命令，实现后生效**；真实语料只落本地库，不进仓库）：
 
 ```bash
 pressme import file ~/agent-interview/JVM面试必会-21题.md
@@ -58,8 +61,8 @@ pressme interview start
 | 文档 | 内容 |
 |---|---|
 | [openspec/project.md](openspec/project.md) | 项目定位、技术约束、**扩展点设计**、术语表 |
-| [docs/architecture.md](docs/architecture.md) | 分层架构、数据流、设计决策、测试策略 |
-| [openspec/specs/](openspec/specs/) | 5 个能力规格（现行行为契约，SHALL/WHEN-THEN） |
+| [docs/architecture.md](docs/architecture.md) | 分层架构、数据流、设计决策、测试策略、**骨架与目标的差距清单（§6）** |
+| [openspec/specs/](openspec/specs/) | 6 个能力规格（现行行为契约，SHALL/WHEN-THEN） |
 | [AGENTS.md](AGENTS.md) | 协作规约与硬约束 |
 
 ## 设计原则
@@ -70,7 +73,7 @@ pressme interview start
 
 ## 当前状态
 
-规格阶段：5 个能力规格（question-bank / resume-profile / interview-engine / report / llm-provider）已写完，实现按「题库 → LLM 抽象 → 面试引擎 → 画像 → 报告」顺序推进。欢迎通过 Issue 交流。
+规格阶段：6 个能力规格（question-bank / resume-profile / interview-engine / report / llm-provider / embedding-provider）已写完。实现按「题库（含 SQLite → PostgreSQL/pgvector 存储迁移）→ LLM 抽象 → 嵌入抽象 → 面试引擎 → 画像 → 报告」顺序推进；骨架与目标形态的差距清单见 [docs/architecture.md §6](docs/architecture.md)。欢迎通过 Issue 交流。
 
 ## License
 

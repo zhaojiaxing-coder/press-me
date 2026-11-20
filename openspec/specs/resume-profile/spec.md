@@ -36,7 +36,7 @@ Profile 记录 MUST 包含：
 
 ### Requirement: 人工校正入口
 
-自动解析 SHALL 允许人工校正：`pressme profile edit` 打开当前画像的 JSON 进行修改，`pressme profile show` 打印当前画像。校正后的画像 MUST 覆盖自动解析结果并标记 `manually_edited = true`。
+自动解析 SHALL 允许人工校正：`pressme profile edit` 打开当前画像的 JSON 进行修改，`pressme profile show` 打印当前画像。当前画像 = 最新创建的 Profile；会话启动可显式指定 `profile_id`。校正后的画像 MUST 覆盖自动解析结果并标记 `manually_edited = true`；编辑为原地覆盖，历史面试报告因持有生成时画像快照而不受影响（见 report 规格）。
 
 #### Scenario: 修正解析错误的项目名
 
@@ -45,7 +45,7 @@ Profile 记录 MUST 包含：
 
 ### Requirement: 画像驱动选题信号
 
-画像 SHALL 向面试引擎提供两类选题信号：**技能信号**（skills 用于匹配题库）与**项目信号**（projects 用于生成项目深挖题）。技能信号匹配 SHALL 支持双路：topic/tags 精确匹配（技能词与专题名一致时优先）与语义匹配（技能文本经嵌入后在题库向量召回，如「JVM 调优」召回「GC 算法」类题目）。引擎消费信号时的具体策略由 interview-engine 规格定义，本规格只保证信号可用且结构化。
+画像 SHALL 向面试引擎提供两类选题信号：**技能信号**（skills 用于匹配题库）与**项目信号**（projects 用于生成项目深挖题）。技能信号匹配 SHALL 支持双路：topic/tags 精确匹配（技能词与专题名一致时优先）与语义匹配（技能文本经 `EmbeddingProvider` 嵌入后在题库向量召回，契约见 embedding-provider 规格，如「JVM 调优」召回「GC 算法」类题目）。信号产出的候选题 MUST 已过滤排除标记（见 question-bank 规格「题目排除标记」）。引擎消费信号时的具体策略由 interview-engine 规格定义，本规格只保证信号可用且结构化。
 
 #### Scenario: 画像含 Kafka 技能且题库含 Kafka 专题
 
