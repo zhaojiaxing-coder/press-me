@@ -1,0 +1,17 @@
+.git
+.gitignore
+.venv
+**/__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+frontend/node_modules
+frontend/dist
+src/pressme/web/dist
+data/*.db
+data/*.sqlite*
+data/raw
+data/resume
+data/reports
+.env
+.DS_Store

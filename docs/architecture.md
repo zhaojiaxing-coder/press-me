@@ -4,6 +4,9 @@
 
 ```
 ┌─────────────────────────────────────────────────────┐
+│ 前端层  frontend/（Vue 3 + TS + Vite）                │
+│         └ build → src/pressme/web/dist/ → 挂载于 /      │
+├─────────────────────────────────────────────────────┤
 │ 接入层  cli.py（Typer）  ·  api/routes.py（FastAPI+SSE）│
 ├─────────────────────────────────────────────────────┤
 │ 引擎层  engine/session.py（状态机）                    │
@@ -25,7 +28,7 @@
 └─────────────────────────────────────────────────────┘
 ```
 
-依赖方向严格自上而下：引擎层可依赖能力层与抽象层，**反向依赖为零**。能力层之间不互相 import（ingest 不 import engine）。
+依赖方向严格自上而下：引擎层可依赖能力层与抽象层，**反向依赖为零**。能力层之间不互相 import（ingest 不 import engine）。前端只经 HTTP/SSE 与后端交互：不 import 任何 Python 侧代码，不持有供应商密钥，不重算评分口径。
 
 ## 2. 核心数据流
 
@@ -74,7 +77,8 @@ POST /sessions/{id}/answer
 | 状态持久化 | PostgreSQL + 显式状态机 | 中断可恢复；状态迁移可单测；与 pgvector 同库，向量与业务数据免双源同步 | 内存态：进程一死面试全丢 |
 | 简历隐私 | 本地解析，原文不进库 | 简历是敏感数据，.gitignore 硬边界 | 调云端解析 API：隐私红线 |
 | 语料版权 | 离线一次性导入 | 第三方题库原文不进仓库 | 运行时爬取：反爬/版权/稳定性 |
-| 前端 | 单页 HTML 原生 JS | 与 one-life 风格一致，零构建链 | Vue/React：单人工具引入构建链不值 |
+| 前端 | Vue 3 + Vite + TS 单页应用，构建产物由 FastAPI 静态挂载 | 视图从 1 个增至 5 个（面试 / 报告 / 题库 / 画像 / 会话列表），流式状态、路由与图表用框架表达的成本低于手写；TS 为作者指定，Vue 3 有存量经验；产物是纯静态，运行时不引 Node | 原生 JS 单页（原方案，已弃用：5 视图手写状态与路由的维护成本高于构建链）；Nuxt/Next SSR（本地单用户无收益，多一层 Node 服务）；Element Plus 等组件库（界面以自定义聊天/报告布局为主，样式覆盖成本不划算）；Svelte（产物更小，但无存量经验、招聘信号弱） |
+| 前端流式 | `fetch` + `ReadableStream` 解析 `text/event-stream` | 回答经 `POST` 提交，`EventSource` 只支持 GET，无法承载；可携带请求体与自定义头 | `EventSource` + 答案塞 URL（长度与语义都不合适）；WebSocket（面试无需双向高频） |
 
 ## 4. 扩展点与新增路径
 
@@ -114,14 +118,26 @@ src/pressme/
 │   ├── vector.py          # 向量通道（pgvector 余弦）
 │   └── hybrid.py          # RRF 融合 + content_hash 去重 + 降级
 ├── api/routes.py          # router 挂载点
+├── web/                   # 前端静态根
+│   └── dist/              #   构建产物（不进 git）；缺失时返回构建提示页
 └── db.py                  # models + repository
 config/rubric.yaml         # 评分维度与强弱项阈值（扩展点 #5，配置驱动）
+
+frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.json）
+├── src/
+│   ├── views/             # interview / report / bank / profile / sessions（扩展点 #10）
+│   ├── components/        # 气泡、维度卡、逐轮表、导入面板
+│   ├── stores/            # Pinia：session / report / bank / profile
+│   ├── api/               # HTTP 客户端 + SSE 解析器（分帧、重连）
+│   └── router.ts
+└── vite.config.ts         # base=/，dev proxy /api → :8000
 ```
 
 **新增一个 LLM 供应商**：`llm/` 加一个实现文件 → `base.py` 注册表加一行 → `.env.example` 补说明。引擎零修改。
 **新增一个 Embedding 供应商**：`embedding/` 加一个实现 → `base.py` 注册表加一行。检索与引擎零修改。
 **新增一种语料来源**：`ingest/` 加一个实现 → `cli.py` 加一个子命令。下游检索零修改。
 **新增一种面试策略/类型/报告格式**：同理，均为「1 文件 + 1 注册」。
+**新增一个前端视图**：`frontend/src/views/` 加一个 `.vue` → `router.ts` 加一行路由 → 侧栏加一个入口。后端零修改，口径仍来自 API。
 
 ## 5. 测试策略
 
@@ -133,16 +149,20 @@ config/rubric.yaml         # 评分维度与强弱项阈值（扩展点 #5，配
 | 面试引擎 | MockProvider 录放 → 断言状态迁移、兜底规则（追问上限/主问题上限/不重题/耗尽收尾） | 否 |
 | 报告 | 构造 turns → 断言结构与失败轮排除 | 否 |
 | API | FastAPI TestClient + mock provider | 否 |
+| 前端 | Vitest 单测：SSE 分帧器（chunk 截断 / 多帧同包）、IME 组合态、禁用条件；组件测试渲染报告/会话只读契约字段 | 否 |
 
-测试基线原则：每条「兜底规则」（追问 ≤3 层、主问题上限、evaluation_failed 不中断、嵌入失败降级 BM25、会话内不重题、题库耗尽收尾、excluded 题不召回）必须有对应用例；对声称的守卫，变异测试验证（种假违规 → 测试翻红）。
+测试基线原则（分阶段）：现阶段用例门槛为 smoke——服务可启动（`/api/health` 200）与跨通道去重规范（`content_hash` 拼接）。引擎与检索落地后，每条「兜底规则」（追问上限随配置、主问题上限、evaluation_failed 不中断且不计均分、嵌入失败降级 BM25、会话内不重题、题库耗尽收尾、excluded 题不召回）必须有对应用例，缺一条即视为该能力未完成；对声称的守卫，变异测试验证（种假违规 → 测试翻红）。
+
+> 文档层与产品层待办（不在本清单重复）见 [docs/todo.md](todo.md)。
 
 ## 6. 部署形态与实现状态
 
-**目标形态**：单人本地工具，`docker compose up` 一键起 API + PostgreSQL/pgvector 两服务，PG 数据落盘卷。CI：Gitee GO 跑 ruff + mypy --strict + pytest（全离线，LLM 走录放 mock、嵌入走确定性 mock，不调真实 API）。
+**目标形态**：单人本地工具，`docker compose up` 一键起 API + PostgreSQL/pgvector 两服务，PG 数据落盘卷；前端在 Dockerfile 多阶段构建中由 `node:22-slim` 编译为静态产物，运行镜像只含 Python，不引 Node 运行时。CI：Gitee GO 跑 ruff + mypy --strict + pytest（全离线，LLM 走录放 mock、嵌入走确定性 mock，不调真实 API）。
 
 **当前骨架与目标的差距**（实现 question-bank 时一并收口，此前部署文件不代表目标形态）：
 
 - 存储暂为 SQLite：`db.py` 写死 `sqlite:///`，`config.py` 只有 `db_path`；需改为 `PRESSME_DB_URL` 可配、默认 PostgreSQL，`Question` 补 `embedding` / `embedded_at` / `excluded` 列；
 - `docker-compose.yml` 现为单服务、`Dockerfile` 用 `PRESSME_DB_PATH`，均为骨架期产物；需补 pgvector 服务并改连接串；
 - CLI 现为扁平占位命令（`import-file` / `sync` / `profile` 等），需对齐规格命令树：`import file|url`、`sync feishu`、`profile import|edit|show`、`embed`、`bank exclude|include`、`interview start|resume|end|list`、`report regen|list`；
-- `config.py` 的 `max_turns` 需更名 `max_questions`（上限按主问题数计，见 interview-engine 规格）；`InterviewScore` 的四固定列需改为跟随 rubric 配置的 JSON 存储（扩展点 #5「改配置零代码」）。
+- ~~`max_turns` 更名 `max_questions`、`InterviewScore` 四固定列改 JSON~~ 已收口：配置字段与模型均跟随 `config/rubric.yaml`（扩展点 #5 的「改配置零代码」由此成立）。
+- ~~前端骨架页未挂载、`GET /` 404~~ 已收口：`frontend/`（Vue 3 + TS）构建产物由 FastAPI 挂载，未构建时 `/` 返回提示页，深链回落与 `/api` 优先级均有回归用例；骨架页已删除。

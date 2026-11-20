@@ -99,7 +99,9 @@ created → questioning → finished → reported
 
 ### Requirement: 结构化评估（rubric）
 
-每一轮回答 MUST 由 LLM 按固定 rubric 产出结构化评估。评分维度由 `config/rubric.yaml` 配置驱动，默认四维：准确性（correctness）、深度（depth）、表达（communication）、真实性（authenticity，判断是否在编造）；新增维度只改配置，引擎与报告 MUST NOT 硬编码维度名。每维度 1-5 分，输出 MUST 为可解析 JSON：`{scores: {...}, decision: "follow_up"|"next_question"|"finish", reason: str, follow_up_question: str?}`。当 `decision = follow_up` 时 `follow_up_question` MUST 非空；为空或非法时引擎 MUST 按 `next_question` 兜底并记录原因。解析失败时系统 MUST 重试至多 2 次，仍失败则该轮标记为 `evaluation_failed` 并按保守决策（换题）继续，面试不中断。
+每一轮回答 MUST 由 LLM 按固定 rubric 产出结构化评估。评分维度由 `config/rubric.yaml` 配置驱动，默认四维：准确性（correctness）、深度（depth）、表达（communication）、真实性（authenticity，判断是否在编造）；新增维度只改配置，引擎与报告 MUST NOT 硬编码维度名。该文件 MUST 至少提供三组键：`dimensions[{key, display, weight, prompt_hint}]`、`scoring{scale_min, scale_max, total, feedback_min_chars, feedback_max_chars}`、`thresholds{weak, strong, min_samples}`（契约与默认值见仓库根 `config/rubric.yaml`）。每维度 1-5 分，输出 MUST 为可解析 JSON：`{scores: {...}, decision: "follow_up"|"next_question"|"finish", reason: str, feedback: str, follow_up_question: str?}`。`reason` 是给日志与报告的判定依据，`feedback` 是给候选人的当轮反馈正文（SSE `feedback` 事件的唯一来源）。
+
+每轮 MUST 只发起一次模型调用：评分、决策与反馈 MUST 由同一次调用产出——分数与反馈分头生成会出现「深度 2 分但反馈很温柔」的口径冲突。反馈是否升级为独立流式调用，须由 report 规格的校准集给出依据后再改。当 `decision = follow_up` 时 `follow_up_question` MUST 非空；为空或非法时引擎 MUST 按 `next_question` 兜底并记录原因。解析失败时系统 MUST 重试至多 2 次，仍失败则该轮标记为 `evaluation_failed` 并按保守决策（换题）继续，面试不中断。
 
 #### Scenario: 一轮完整评估
 
@@ -116,9 +118,27 @@ created → questioning → finished → reported
 - **WHEN** 评估返回 `decision = follow_up` 但 `follow_up_question` 为空
 - **THEN** 引擎按换题继续并记录兜底原因，面试不中断
 
+### Requirement: 上下文预算与费用可见
+
+每轮请求的 messages MUST 按固定结构组装，顺序为：system（面试类型 persona）→ 画像/题库摘要 → 最近 K 轮原文（`PRESSME_MAX_CONTEXT_TURNS`，默认 6）→ 当前题与当前回答。引擎 MUST NOT 把全量历史无上限地塞入请求。
+
+上下文 token 总量 MUST 受 `PRESSME_MAX_CONTEXT_TOKENS`（默认 8000）约束。超限时 MUST 按固定顺序降级：先丢弃最早的追问原文 → 仍超限则把更早轮次压缩为单行摘要 → 仍超限则保留 system、当前题与当前回答并报 `context_overflow`。MUST NOT 截断当前题或当前回答。
+
+每轮 input/output token MUST 记入 Turn（取供应商返回的 usage；缺失时按字符数估算并标记 `tokens_estimated = true`）。报告 MUST 汇总本场 token 总量，使费用可核对。
+
+#### Scenario: 长会话触发裁剪
+
+- **WHEN** 第 20 轮时上下文估算为 9200 token，超过上限 8000
+- **THEN** 引擎丢弃最早的追问原文后重算，仍超限则把前 10 轮压成摘要，当前题与当前回答完整保留，请求成功发出
+
+#### Scenario: 用量可核对
+
+- **WHEN** 一场 12 主问题的面试结束
+- **THEN** 报告中可见本场 input/output token 合计与按轮分布，标记估算的轮次可辨识
+
 ### Requirement: 追问决策规则
 
-引擎 MUST 将追问决策权交给评估结果，同时 MUST 内置两条硬规则作为兜底：同一父题下追问不得超过 3 层（防止无限深挖）；会话主问题数达到配置上限（`PRESSME_MAX_QUESTIONS`，默认 12）时 MUST 收尾。**追问轮不计入主问题数**，但作为 Turn 完整记录。兜底规则 MUST 优先于 LLM 决策执行。
+引擎 MUST 将追问决策权交给评估结果，同时 MUST 内置两条硬规则作为兜底：同一父题下追问不得超过 `PRESSME_MAX_FOLLOWUP_DEPTH`（默认 3）层（防止无限深挖）；会话主问题数达到配置上限（`PRESSME_MAX_QUESTIONS`，默认 12）时 MUST 收尾。**追问轮不计入主问题数**，但作为 Turn 完整记录。兜底规则 MUST 优先于 LLM 决策执行。
 
 #### Scenario: 触及追问层数上限
 
@@ -141,7 +161,11 @@ created → questioning → finished → reported
 
 ### Requirement: 流式交互
 
-面试问答 MUST 通过 SSE（Server-Sent Events）流式输出：面试官的提问与评估反馈边生成边推送，前端实时渲染。SSE 事件 MUST 定义三种类型：`question`（提问）、`feedback`（评估反馈）、`done`（轮次结束含结构化 verdict）。`question` 事件用于开场首题与中断恢复重发；后续新题与追问由 `done` 事件携带（含该轮 verdict 与下一动作）。
+面试问答 MUST 通过 SSE（Server-Sent Events）流式输出。SSE 事件 MUST 定义四种类型：`question`（提问）、`feedback`（评估反馈）、`done`（轮次结束含结构化 verdict）、`error`（本轮失败但会话可继续，载荷 `{code, message, retryable}`）。`question` 事件用于开场首题与中断恢复重发；后续新题与追问由 `done` 事件携带。
+
+每个事件 MUST 带单调递增的 `id` 字段；客户端重连时 SHOULD 携带 `Last-Event-ID` 请求补发，服务端在无法补发时 MUST 以 `question` 事件重发当前未作答题（与「会话状态机」的恢复语义一致）。`error` MUST NOT 替代 `done`：`done` 表示该轮已正常收束，`error` 表示该轮未产出 verdict。
+
+`feedback` 正文 MUST 取自该轮 verdict 的 `feedback` 字段，由同一次模型调用产出；MUST NOT 为生成反馈再次调用模型。
 
 #### Scenario: 一轮问答的流式序列
 
@@ -156,3 +180,23 @@ created → questioning → finished → reported
 
 - **WHEN** 执行 `pytest`
 - **THEN** 全部面试引擎用例在录放 mock 下通过，无任何真实 API 调用，CI 无需凭证
+## HTTP 接口
+
+CLI 与 HTTP 是同一套能力的两个入口，语义 MUST 等价（`pressme interview start` ≡ `POST /api/sessions`）。
+
+| 方法 | 路径 | 请求体 | 响应 |
+|---|---|---|---|
+| POST | `/api/sessions` | `{interview_type?, strategy?, profile_id?}` | `SessionView`（含首题） |
+| GET | `/api/sessions` | — | `SessionSummary[]` |
+| GET | `/api/sessions/{id}` | — | `SessionView`（turns 全量） |
+| POST | `/api/sessions/{id}/answer` | `{answer: str}` | `text/event-stream`（question / feedback / done / error） |
+| POST | `/api/sessions/{id}/finish` | — | `{state: "finished"}` |
+
+```
+SessionView    = {id, state, interview_type, strategy, profile_id, turns[], current_question?}
+SessionSummary = {id, state, interview_type, created_at, main_question_count}
+TurnView       = {turn_index, question_text, answer_text?, parent_turn_id?,
+                  scores?, decision?, feedback?, evaluation_failed, tokens_in?, tokens_out?}
+```
+
+错误语义：空回答 → 400；非 `questioning` 状态提交 → 409；会话不存在 → 404；能力未实现 → 501。

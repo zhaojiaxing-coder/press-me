@@ -1,0 +1,41 @@
+# 评分维度与强弱项阈值（扩展点 #5：改本文件，引擎与报告零代码改动）
+#
+# 契约见 openspec/specs/interview-engine/spec.md「结构化评估（rubric）」
+# 与 openspec/specs/report/spec.md「报告内容结构」。
+# 改本文件后：历史报告保留生成时的 weights 快照，不被新权重污染。
+
+version: 1
+
+dimensions:
+  - key: correctness
+    display: 准确性
+    weight: 1.0
+    prompt_hint: 概念是否准确，有无事实性错误；命名与边界条件是否对
+  - key: depth
+    display: 深度
+    weight: 1.0
+    prompt_hint: 是否触及原理层；能否说出取舍、边界与失效场景
+  - key: communication
+    display: 表达
+    weight: 1.0
+    prompt_hint: 是否有主线与结构；是否先结论后细节
+  - key: authenticity
+    display: 真实性
+    weight: 1.0
+    prompt_hint: 是否编造细节；能否给出可验证的具体经验
+
+scoring:
+  scale_min: 1
+  scale_max: 5
+  # total = 各维度均分按 weight 加权平均；weight 全等时等价于算术平均
+  total: weighted_mean
+  # 反馈正文的长度约束（SSE feedback 事件的唯一来源）
+  feedback_min_chars: 40
+  feedback_max_chars: 200
+
+thresholds:
+  # 专题 × 维度均分 < weak → 弱项；>= strong → 强项
+  weak: 3.0
+  strong: 4.0
+  # 有效轮次不足该值时归入「样本不足」，不判强弱项（防 n=1 噪声）
+  min_samples: 3

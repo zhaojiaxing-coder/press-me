@@ -7,6 +7,8 @@
   <img src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
   <img src="https://img.shields.io/badge/pgvector-vector%20search-00b8a9?style=flat-square" alt="pgvector">
+  <img src="https://img.shields.io/badge/Vue%203-42b883?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue 3">
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript">
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT">
 </p>
 
@@ -26,6 +28,7 @@
 | 简历画像 | PDF 本地解析 → 技能 + 项目结构，支持人工校正；无画像时降级为通用题库模式 | 规格完成，待实现 |
 | 面试引擎 | 显式状态机（可中断恢复）+ 结构化 rubric 评估 + 可插拔出题/追问策略 | 规格完成；协议骨架就位 |
 | 面试报告 | 维度均分、专题强弱项、逐轮摘要、改进建议，Markdown 持久化 | 规格完成，待实现 |
+| 面试工作台 | Vue 3 + TS 单页：会话流式对话、报告雷达与逐轮回看、题库与画像管理 | 外壳与五视图已实现；业务接口待落地 |
 | LLM 抽象 | Provider 协议 + DashScope/Ollama 双实现 + 录放 mock，测试全离线 | 协议与错误层级已实现；供应商实现待落地 |
 | 嵌入抽象 | EmbeddingProvider 协议 + DashScope/Ollama 双实现 + 确定性 mock，维度一致性校验 | 规格完成，待实现 |
 
@@ -34,17 +37,24 @@
 ```bash
 git clone https://gitee.com/have-a-cup-of-java11/press-me.git
 cd press-me
-make setup     # 建环境 + 灌 20 条示例题（无需任何 API Key）
+make setup     # 建环境 + 灌 20 条示例题（无需 API Key，也不需要 Node）
+make web       # 构建前端工作台（需 Node 22+；跳过则首页显示构建提示页，不是 404）
 make serve     # http://localhost:8000
 ```
 
-> 骨架阶段可体验：示例题灌入、`/api/health` 与交互骨架页；面试对话链路尚未实现（见「当前状态」）。
+> 当前可体验：示例题灌入、`/api/health`、前端工作台外壳（五个视图可切换）。面试、报告、题库导入等业务接口尚未实现，页面会以「该能力待实现」返回 501，不伪造数据。
 
 配置模型供应商（可选，示例题模式可用 mock 跑通全流程）：
 
 ```bash
 cp .env.example .env
 # 编辑 .env：PRESSME_LLM_PROVIDER=dashscope + PRESSME_DASHSCOPE_API_KEY=...
+```
+
+改前端时用开发服务器（`:5173`，`/api` 代理到 `:8000`，无需重启后端）：
+
+```bash
+make web-dev
 ```
 
 导入你自己的语料（**目标命令，实现后生效**；真实语料只落本地库，不进仓库）：
@@ -62,7 +72,7 @@ pressme interview start
 |---|---|
 | [openspec/project.md](openspec/project.md) | 项目定位、技术约束、**扩展点设计**、术语表 |
 | [docs/architecture.md](docs/architecture.md) | 分层架构、数据流、设计决策、测试策略、**骨架与目标的差距清单（§6）** |
-| [openspec/specs/](openspec/specs/) | 6 个能力规格（现行行为契约，SHALL/WHEN-THEN） |
+| [openspec/specs/](openspec/specs/) | 7 个能力规格（现行行为契约，SHALL/WHEN-THEN），含前端 [web-ui](openspec/specs/web-ui/spec.md) |
 | [AGENTS.md](AGENTS.md) | 协作规约与硬约束 |
 
 ## 设计原则
@@ -73,7 +83,7 @@ pressme interview start
 
 ## 当前状态
 
-规格阶段：6 个能力规格（question-bank / resume-profile / interview-engine / report / llm-provider / embedding-provider）已写完。实现按「题库（含 SQLite → PostgreSQL/pgvector 存储迁移）→ LLM 抽象 → 嵌入抽象 → 面试引擎 → 画像 → 报告」顺序推进；骨架与目标形态的差距清单见 [docs/architecture.md §6](docs/architecture.md)。欢迎通过 Issue 交流。
+规格阶段：7 个能力规格（question-bank / resume-profile / interview-engine / report / llm-provider / embedding-provider / web-ui）已写完。实现按「题库（含 SQLite → PostgreSQL/pgvector 存储迁移）→ LLM 抽象 → 嵌入抽象 → 面试引擎 → 画像 → 报告 → 前端工作台」顺序推进；骨架与目标形态的差距清单见 [docs/architecture.md §6](docs/architecture.md)。欢迎通过 Issue 交流。
 
 ## License
 

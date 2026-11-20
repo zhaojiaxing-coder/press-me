@@ -27,7 +27,13 @@
 
 ### Requirement: 报告内容结构
 
-报告 MUST 包含以下部分：总分与各维度均分（维度跟随 rubric 配置，默认准确性 / 深度 / 表达 / 真实性）、按专题聚合的强弱项清单、每轮轮次摘要（题、得分、决策）、面试官综合评语、针对性改进建议（引用具体轮次）。强弱项判定阈值由 rubric 配置驱动：专题维度均分 < 3.0 判弱项，≥ 4.0 判强项（默认值，可配置）；强弱项条目 MUST 可回溯到具体轮次。题库耗尽收尾的会话 MUST 标注「题库覆盖不足」与实际覆盖题数。报告 MUST 以 Markdown 持久化到 `data/reports/<session_id>.md`，同时在库中存结构化摘要。
+报告 MUST 包含以下部分：总分与各维度均分（维度跟随 rubric 配置，默认准确性 / 深度 / 表达 / 真实性）、按专题聚合的强弱项清单、每轮轮次摘要（题、得分、决策）、面试官综合评语、针对性改进建议（引用具体轮次）。强弱项判定阈值由 rubric 配置驱动：专题维度均分 < 3.0 判弱项，≥ 4.0 判强项（默认值，可配置）；强弱项条目 MUST 可回溯到具体轮次。
+
+总分 MUST 为各维度均分的加权平均（维度 `weight` 全等时等价于算术平均）；报告 MUST 记录生成时的维度权重快照，使权重调整后历史分数仍可比。
+
+有效轮次不足 `thresholds.min_samples`（默认 3）的「专题 × 维度」MUST 归入「样本不足」小节，MUST NOT 判为弱项或强项——单题均值的噪声大于信号。
+
+报告 MUST 汇总本场 token 用量（input/output 合计，估算轮次可辨识），使单场费用可核对。题库耗尽收尾的会话 MUST 标注「题库覆盖不足」与实际覆盖题数。报告 MUST 以 Markdown 持久化到 `data/reports/<session_id>.md`，同时在库中存结构化摘要。
 
 报告渲染 MUST 经 `ReportRenderer` 协议完成（默认 Markdown）；新增导出格式 = 新渲染器文件 + 注册，聚合逻辑零修改（扩展点见 project.md）。
 
@@ -63,3 +69,22 @@
 
 - **WHEN** 一份报告对应的会话中有 1 轮评估失败
 - **THEN** 该轮出现在「数据缺失」小节，均分计算明确排除该轮
+## HTTP 接口
+
+| 方法 | 路径 | 响应 |
+|---|---|---|
+| GET | `/api/sessions/{id}/report` | `ReportView` |
+| GET | `/api/reports` | `ReportSummary[]`（按时间倒序，用于跨会话对比） |
+| POST | `/api/sessions/{id}/report/regen` | `ReportView`（旧版归档到 `history/`） |
+
+```
+ReportView    = {session_id, generated_at, profile_snapshot, weights,
+                 total, dimensions[{key, display, mean, weight}],
+                 topics[{topic, dimensions{}, weak[], strong[], insufficient[], samples}],
+                 turns[{turn_index, question, scores?, decision}],
+                 comments, suggestions[{text, turn_index?}],
+                 missing_turns[], coverage{asked, exhausted}}
+ReportSummary = {session_id, generated_at, total, dimensions{key: mean}}
+```
+
+报告未生成时返回 404 `{detail: "报告未生成"}`；生成中返回 202 `{state: "generating"}`。

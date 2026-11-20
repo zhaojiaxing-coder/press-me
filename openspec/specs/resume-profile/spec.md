@@ -65,3 +65,19 @@ Profile 记录 MUST 包含：
 
 - **WHEN** 未导入简历直接启动面试
 - **THEN** 面试正常进行，仅出题库题，会话元数据记录 `profile_id = null`
+
+## HTTP 接口
+
+| 方法 | 路径 | 请求体 | 响应 |
+|---|---|---|---|
+| POST | `/api/profiles` | `{path: str}` | `ProfileView`（解析结果，供人工核对） |
+| GET | `/api/profiles/current` | — | `ProfileView` 或 204（无画像） |
+| GET | `/api/profiles/{id}` | — | `ProfileView` |
+| PATCH | `/api/profiles/{id}` | `{skills?, projects?, education?}` | `ProfileView`（`manually_edited = true`） |
+
+```
+ProfileView = {id, skills[], projects[{name, description, tech_stack[], highlights[]}],
+               education{school, major, degree, graduation}, manually_edited, created_at}
+```
+
+`raw_text` MUST NOT 出现在任何 HTTP 响应中——简历原文只留本地库。PDF 无文本层时返回 422，正文提示「无法提取文本，请提供文本版简历」。

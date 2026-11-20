@@ -18,12 +18,18 @@ htmlcov/
 /data/*.sqlite*
 /data/raw/
 /data/resume/
+/data/reports/
 *.pdf
 
 # Env & secrets
 .env
 .env.*
 !.env.example
+
+# Frontend build output — rebuildable, never committed
+frontend/node_modules/
+frontend/dist/
+/src/pressme/web/dist/
 
 # OS
 .DS_Store

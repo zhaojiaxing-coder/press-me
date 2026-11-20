@@ -22,7 +22,8 @@ press-me 是一个**技术面试模拟器**：把个人简历与技术题库灌�
 | 检索 | 混合检索：自实现 BM25 + pgvector 向量 + RRF 融合 | BM25 保术语精确匹配，向量补语义关联（「JVM 调优」↔「GC 算法」关键词不重叠）；千题量级仍轻量 |
 | LLM | provider 抽象，默认 DashScope（Qwen），可切本地 Ollama | 复用作者 aether-ai 的集成经验；可插拔保证不锁死单一 API |
 | 测试 | pytest + LLM 录放 mock | 单测不依赖真实 API 调用，CI 可离线跑 |
-| 前端 | 单页 HTML（原生 JS + SSE） | 与 one-life 的轻前端风格一致；不引入前端构建链 |
+| 前端 | Vue 3 + Vite + TypeScript（Pinia / Vue Router / ECharts，不引组件库） | 视图从 1 个增至 5 个（面试 / 报告 / 题库 / 画像 / 会话列表），手写状态与路由的成本已超过构建链成本；TS 为作者指定；复用 campus-errand 的 Vue 3 经验，学习成本近零 |
+| 前端交付 | 构建产物落 `src/pressme/web/dist/`，由 FastAPI 静态挂载；产物不进 git | 单容器部署，运行时不引 Node；未构建时 `/` 返回构建提示页而非 404 |
 | 语料边界 | 真实语料（简历、外部题库原文）一律 .gitignore | 版权合规 + 隐私；仓库只含代码 + 20 条自写示例题 |
 
 ## 扩展点设计（硬约束）
@@ -40,6 +41,7 @@ press-me 是一个**技术面试模拟器**：把个人简历与技术题库灌�
 | 7 | API 功能面 | `src/pressme/api/` | FastAPI router 按能力拆分 | 1 个 router 文件 + 挂载 |
 | 8 | 报告导出格式 | `src/pressme/engine/report/` | 渲染器协议（当前 Markdown） | 1 个渲染器文件 |
 | 9 | Embedding 供应商 | `src/pressme/embedding/` | `EmbeddingProvider` 协议（见 embedding-provider 规格）：`embed(texts) -> list[vector]`，维度由 provider 声明（默认 DashScope `text-embedding-v3` 1024 维，可切本地 Ollama） | 1 个文件 + 注册表登记 |
+| 10 | 前端视图 | `frontend/src/views/` | 每个视图 = 1 个 `.vue` + 1 条路由；数据一律来自 API | 1 个视图文件 + 1 条路由 |
 
 **反模式（明确禁止）**：在 `session.py` / `grader.py` 里写具体选题规则、在引擎里 import 供应商 SDK、在代码里硬编码评分维度名。这三处出现具体业务细节即视为架构退化。
 
@@ -48,6 +50,8 @@ press-me 是一个**技术面试模拟器**：把个人简历与技术题库灌�
 - **不做通用爬虫**：外部题库通过「一次性离线导入」进入本地库，运行时绝不抓取第三方网站（反爬、版权、稳定性三重风险）。
 - **不做 HR/行为面**：本期只做技术面（八股追问 + 简历项目深挖）。飞书同步仍全量拉取语料，但 HR 面文档经排除标记（question-bank 规格「题目排除标记」）后不参与出题。
 - **不做多用户/账号体系**：单人本地工具，无登录。
+- **不做移动端与深色模式**：前端以桌面宽屏（≥1024px）为唯一目标，不做响应式断点、PWA、离线缓存与主题切换。
+- **前端不承载业务口径**：均分、总分、强弱项阈值只由后端计算并下发，前端不得重算——口径双写比不写更危险。
 - **不做 RAG 式文档问答**：检索结果用于「选题」而非「喂给 LLM 生成答案」。向量检索的职责限定在简历技能点 ↔ 题库语义匹配（契约见 question-bank 规格），不建设通用问答、摘要等生成型能力。
 
 ## 术语表
@@ -65,3 +69,4 @@ press-me 是一个**技术面试模拟器**：把个人简历与技术题库灌�
 | Corpus | 本地语料库：导入的题目集合，与代码分离存放 |
 | Embedding | 题目的向量表示，维度由 EmbeddingProvider 声明（默认 DashScope `text-embedding-v3` = 1024），存于 pgvector `vector` 列，用于语义召回 |
 | RRF | Reciprocal Rank Fusion：多路检索结果按排名倒数加权融合（`score = Σ 1/(k+rank)`，k=60），免分数归一化 |
+| 构建产物 | `npm run build` 输出到 `src/pressme/web/dist/` 的静态文件（`index.html` + `assets/`），不进 git，由 FastAPI 挂载于 `/` |

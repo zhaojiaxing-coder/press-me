@@ -18,7 +18,7 @@
 | difficulty | 枚举 | `easy` / `medium` / `hard`，缺省 `medium` |
 | source | 文本 | 非空；来源标识，如 `local:agent-interview`、`feishu:<doc_token>`、`url:<域名>` |
 | tags | 文本列表 | 可空；细分标签，如 `["索引","事务"]` |
-| content_hash | 文本 | 非空；`SHA-256(UTF-8(title + "\n" + body))`，用于增量导入去重。所有导入通道与 seed 脚本 MUST 使用同一拼接规范，否则跨通道去重失效 |
+| content_hash | 文本 | 非空；`SHA-256(UTF-8(title + "\n" + body))`，用于增量导入去重。所有导入通道与 seed 脚本 MUST 使用同一拼接规范，否则跨通道去重失效。唯一约束为 `(content_hash, source)`——同一道题来自 md 与飞书时各存一条，检索按 `content_hash` 去重；若只对 `content_hash` 建唯一索引，「多源同题去重」这条检索需求将永不触发 |
 | excluded | 布尔 | 缺省 `false`；为 `true` 的题 MUST NOT 参与检索与选题（如 HR/行为面语料），标记可逆、不删数据 |
 | embedding | 向量（默认 1024 维） | 可空；pgvector 存储，维度契约见 embedding-provider 规格；由 `pressme embed` 或导入后自动生成；为空的题仅参与 BM25 通道 |
 | embedded_at | 时间戳 | 可空；嵌入完成时间，用于断点续嵌与增量判定 |
@@ -155,3 +155,23 @@
 
 - **WHEN** 用户克隆仓库、安装依赖、执行 `make setup`
 - **THEN** 库中至少有 20 条示例题，无需任何外部凭证即可跑通一次面试
+
+## HTTP 接口
+
+CLI 与 HTTP 语义 MUST 等价：`pressme import file <p>` ≡ `POST /api/bank/import {channel: "file", target: p}`。
+
+| 方法 | 路径 | 请求体 | 响应 |
+|---|---|---|---|
+| POST | `/api/bank/import` | `{channel: "file"\|"url"\|"feishu", target: str, auto_embed?: bool}` | `ImportResult` |
+| GET | `/api/bank/stats` | — | `{total, embedded, excluded, by_topic[{topic, count}]}` |
+| GET | `/api/questions` | query: `topic?`, `q?`, `limit=20` | `QuestionView[]` |
+| PATCH | `/api/questions/{id}` | `{excluded: bool}` | `QuestionView` |
+| POST | `/api/bank/exclude` | `{source?: str, ids?: int[]}` | `{affected: int}` |
+
+```
+ImportResult  = {channel, added, skipped, failed[{target, reason}]}
+QuestionView  = {id, title, body, answer?, topic, difficulty, source,
+                 tags[], excluded, embedded}
+```
+
+部分失败 MUST 以 `failed[]` 逐条返回原因，已成功条目 MUST 保持入库（不因单条失败回滚整批）。

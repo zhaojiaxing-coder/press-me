@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -32,6 +32,8 @@ class SessionState(StrEnum):
 
 class Question(Base):
     __tablename__ = "questions"
+    # 同一道题可来自多个来源（md / 飞书 / URL）各存一条，检索层按 content_hash 去重
+    __table_args__ = (UniqueConstraint("content_hash", "source", name="uq_question_hash_source"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -41,7 +43,7 @@ class Question(Base):
     difficulty: Mapped[str] = mapped_column(String(20), default="medium")
     source: Mapped[str] = mapped_column(String(300), nullable=False)
     tags: Mapped[str] = mapped_column(String(500), default="")  # 逗号分隔
-    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now, onupdate=datetime.now
@@ -92,6 +94,10 @@ class Turn(Base):
     scores_json: Mapped[str | None] = mapped_column(Text, nullable=True)  # 四维度分数
     evaluation_failed: Mapped[bool] = mapped_column(default=False)
     decision: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # 上下文预算：每轮用量，供报告汇总（见 interview-engine「上下文预算与费用可见」）
+    tokens_in: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_out: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_estimated: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
     session: Mapped[Session] = relationship(back_populates="turns")
@@ -110,16 +116,23 @@ class SyncState(Base):
 
 
 class InterviewScore(Base):
-    """报告用的结构化汇总（含失败轮透明性）。"""
+    """报告用的结构化汇总（含失败轮透明性）。
+
+    维度不建列：跟随 config/rubric.yaml（扩展点 #5「改配置零代码」），
+    dimensions_json 形如 {"correctness": 4.1, "depth": 3.2, ...}。
+    """
 
     __tablename__ = "interview_scores"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     session_id: Mapped[int] = mapped_column(ForeignKey("sessions.id"), nullable=False)
-    correctness: Mapped[float] = mapped_column(Float)
-    depth: Mapped[float] = mapped_column(Float)
-    communication: Mapped[float] = mapped_column(Float)
-    authenticity: Mapped[float] = mapped_column(Float)
+    total_score: Mapped[float] = mapped_column(default=0.0)
+    dimensions_json: Mapped[str] = mapped_column(Text, default="{}")
+    # 生成时的维度权重快照，保证权重调整后历史分数仍可比
+    weights_json: Mapped[str] = mapped_column(Text, default="{}")
+    rubric_version: Mapped[str] = mapped_column(String(20), default="1")
     scored_turns: Mapped[int] = mapped_column(Integer, default=0)
     failed_turns: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_in: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_out: Mapped[int] = mapped_column(Integer, default=0)
     summary_md: Mapped[str] = mapped_column(Text, default="")

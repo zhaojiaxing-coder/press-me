@@ -18,29 +18,36 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 # 运行
 .venv/bin/uvicorn pressme.api.main:app --reload --port 8000
+
+# 前端（需 Node 22+；不动前端可跳过）
+cd frontend && npm ci && npm run build    # 产物 → src/pressme/web/dist/
+cd frontend && npm run dev                # Vite :5173，/api 代理到 :8000
+cd frontend && npm run type-check         # vue-tsc --noEmit
 ```
 
 ## Tech stack
 
-Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL/pgvector · DashScope Qwen + text-embedding-v3（可切 Ollama）· pytest + 录放 mock · 原生 JS 单页前端（零构建链）
+Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL/pgvector · DashScope Qwen + text-embedding-v3（可切 Ollama）· pytest + 录放 mock · Vue 3 + Vite + TypeScript 单页（Pinia / Router / ECharts，不引组件库）
 
 所有回复使用中文。
 
 ## 行为契约
 
-现行规格：`openspec/specs/`（6 能力，SHALL/WHEN-THEN 写法）。动手前读对应能力规格与 `docs/architecture.md` 的扩展点表。规格阶段已完成，实现顺序：question-bank（含 SQLite → PostgreSQL/pgvector 存储迁移）→ llm-provider → embedding-provider → interview-engine → resume-profile → report。骨架与目标形态的差距清单见 `docs/architecture.md` §6。
+现行规格：`openspec/specs/`（7 能力，SHALL/WHEN-THEN 写法）。动手前读对应能力规格与 `docs/architecture.md` 的扩展点表。规格阶段已完成，实现顺序：question-bank（含 SQLite → PostgreSQL/pgvector 存储迁移）→ llm-provider → embedding-provider → interview-engine → resume-profile → report → web-ui。骨架与目标形态的差距清单见 `docs/architecture.md` §6。
 
 ## ✅ Always
 
 - 新功能先在 `openspec/changes/` 建变更（proposal → specs → tasks），规格 review 通过再写码
 - 新增能力走扩展点：新文件 + 注册表登记。`session.py` / `grader.py` 出现具体业务细节（选题规则、维度名、供应商 import）即架构退化
-- 兜底规则各配至少一个单测：追问 ≤3 层、主问题上限 12（追问不计入）、`evaluation_failed` 不中断且不计均分、会话内不重题、题库耗尽收尾、`excluded` 题不召回
-- 提交前 `ruff` + `mypy` + `pytest` 全绿；只 `git add <明确路径>`，提交后 `git status` 确认清零
+- 兜底规则各配至少一个单测：追问上限（跟随 `PRESSME_MAX_FOLLOWUP_DEPTH`，默认 3）、主问题上限（`PRESSME_MAX_QUESTIONS`，追问不计入）、`evaluation_failed` 不中断且不计均分、会话内不重题、题库耗尽收尾、`excluded` 题不召回
+- 前端只渲染 API 下发的口径：均分、总分、强弱项阈值不得在前端重算；新视图 = `views/` 一个 `.vue` + `router.ts` 一行路由
+- 提交前 `ruff` + `mypy` + `pytest` 全绿。用例门槛分级：现阶段为 smoke（`/api/health` 200 + `content_hash` 拼接规范）；引擎与检索落地后，上述 6 条兜底规则各配用例，缺一即视为该能力未完成。只 `git add <明确路径>`，提交后 `git status` 确认清零
 
 ## ⚠️ Ask first
 
 - 修改 `openspec/specs/` 下的现行规格
 - 向 `pyproject.toml` 添加第三方依赖
+- 引入 Pinia / Router / ECharts 之外的前端运行时依赖
 - 改动 `.gitignore` 的语料排除规则
 
 ## 🚫 Never
@@ -48,5 +55,7 @@ Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL/pgvector · DashScop
 - 简历原文、飞书同步原文、外部题库抓取内容、`data/*.db` 进入 git —— 版权与隐私红线，没有例外
 - 简历解析调用任何云端 API（只本地 pypdf 提取）
 - 引擎层 import 任何 LLM SDK（只经 `llm/base.py` 的 `LLMProvider` 协议）
+- `frontend/node_modules/`、`frontend/dist/`、`src/pressme/web/dist/` 进 git（产物可重建，只会制造 diff 噪声）
+- 在浏览器侧存放供应商密钥，或让前端直连 DashScope/Ollama
 - `git add -A` / `git add .`
 - 密钥写进仓库（`PRESSME_DASHSCOPE_API_KEY` 等一律走 `.env`，`.env.example` 是唯一文档）
