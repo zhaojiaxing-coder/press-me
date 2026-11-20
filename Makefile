@@ -32,7 +32,7 @@ serve:
 
 # 结构变更即破坏性变更：不做历史数据迁移，整库重建（见 AGENTS）
 reset-db:
-	.venv/bin/python -c "from pressme.db import reset_schema; reset_schema(); print('schema 已重建')"
+	.venv/bin/python -c "from pressme.core.db import reset_schema; reset_schema(); print('schema 已重建')"
 	.venv/bin/python scripts/seed_samples.py
 
 # 前端（需 Node 22+）；未构建时 `GET /` 返回构建提示页

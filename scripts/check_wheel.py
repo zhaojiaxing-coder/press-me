@@ -18,7 +18,8 @@ REQUIRED = (
     "pressme/rubric.yaml",  # 默认评分配置：缺了 /api/meta 与 grader 都会 500
     "pressme/api/main.py",
     "pressme/cli.py",
-    "pressme/bank.py",
+    "pressme/bank/service.py",
+    "pressme/core/db.py",
 )
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import httpx
 
-from pressme.config import settings
+from pressme.core.config import settings
 from pressme.embedding.base import EmbeddingError, register_embedder
 
 TIMEOUT_SECONDS = 60.0

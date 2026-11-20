@@ -48,15 +48,37 @@ Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL 16 / pgvector（HNSW
 
 现行规格：`openspec/specs/`（7 能力，SHALL/WHEN-THEN 写法）。动手前读对应能力规格与 `docs/architecture.md` 的扩展点表。规格阶段已完成，实现顺序：question-bank（存储与嵌入已落地：PostgreSQL 16 + pgvector 单栈、EmbeddingProvider 三实现、异步嵌入入口；剩飞书 / URL 通道）→ llm-provider → interview-engine → resume-profile → report → web-ui。骨架与目标形态的差距清单见 `docs/architecture.md` §6。
 
+## 代码放置（架构速查）
+
+域优先能力包 + 共享 seam + api 组合根；依赖单向：`api/cli → 能力（bank/engine/report/profile）→ llm/embedding/core`。完整树与数据流见 `docs/architecture.md` §1/§4，扩展点契约见 `openspec/project.md`。
+
+| 要写什么 | 放哪 |
+|---|---|
+| HTTP 端点 / 出入参 | 归属能力 `router.py` / `schemas.py`；跨域运行期口径 → `api/meta.py` |
+| 业务编排 | 能力 `service.py`；跨域只调对方 service 公开函数 |
+| 表 / 列 | 能力 `models.py`（Base 在 `core/db.py`；组合根 import 全部域 models 后再 `init_db`）|
+| 语料来源 / 检索通道 | `bank/ingest/` / `bank/retrieve/` + 注册表 |
+| LLM / 嵌入供应商 | `llm/` / `embedding/` + 注册表 |
+| 策略 / 面试类型 / 报告格式 | `engine/strategies|types/` / `report/renderers/` + 注册表 |
+| 配置 / DB / 跨域契约 | `core/`（绝不 import 能力）|
+| 前端视图 | `frontend/src/views/` + `router.ts` 一行路由 |
+
+判据：跨域禁 import 对方 models/内部模块——协议签名强制的边登记在 `tests/test_structure.py` 白名单，新增前先问能否走 service 窄视图；不预建空包空文件，包随能力生长。
+
+## 测试纪律
+
+- 快：全离线（mock provider + 本地 PG 测试库 `pressme_test`，`temp_db` 每用例 TRUNCATE），禁外网 / 密钥 / `time.sleep` / 真实子进程；单用例 <1s、全套件 <30s（2026-11-21 实测：pytest 84 用例 1.25s，vitest 16 用例 0.15s）。超时先怀疑挂起，不是机器慢。
+- 精简：一用例一契约；同契约不铺重复用例（参数化优先于复制）；断言打公开接口（HTTP / 服务函数 / 纯函数），不测私有细节；建库 / 客户端样板进 conftest fixture。删冗余用例与加用例同等正当，用例数不是业绩。
+- 守卫：兜底规则各一条用例（见 ✅ Always）；`tests/test_structure.py` 守护依赖方向，改结构后重跑变异验证（种违规 import → 必须翻红）。
+
 ## ✅ Always
 
 - 新功能先在 `openspec/changes/` 建变更（proposal → specs → tasks），规格 review 通过再写码
 - 新增能力走扩展点：新文件 + 注册表登记。`session.py` / `grader.py` 出现具体业务细节（选题规则、维度名、供应商 import）即架构退化
-- 包结构域优先：能力包（bank/engine/report/profile）+ 共享 seam（llm/embedding/core）+ api 组合根。依赖方向单向：api/cli → 能力 → llm/embedding/core；跨域只走对方 service 公开函数，禁止 import 对方 models/内部模块。目标结构与迁移分期见 `openspec/changes/restructure-domain-packages/`
 - 兜底规则各配至少一个单测：追问上限（跟随 `PRESSME_MAX_FOLLOWUP_DEPTH`，默认 3）、主问题上限（`PRESSME_MAX_QUESTIONS`，追问不计入）、`evaluation_failed` 不中断且不计均分、会话内不重题、题库耗尽收尾、`excluded` 题不召回
 - 前端只渲染 API 下发的口径：均分、总分、强弱项阈值不得在前端重算；新视图 = `views/` 一个 `.vue` + `router.ts` 一行路由
 - CLI 不是第二套界面：只保留文件系统批量导入（`pressme import`）。新增能力只接 HTTP + 前端，不再往 CLI 加命令
-- 结构变更是破坏性变更：`models.py` 改列/唯一键后，旧库不做迁移（视为脏数据），执行 `make reset-db` 重建。启动时 `init_db()` 会校验关键列并给出该指示
+- 结构变更是破坏性变更：各域 `models.py` 改列/唯一键后，旧库不做迁移（视为脏数据），执行 `make reset-db` 重建。启动时 `init_db()` 会校验关键列并给出该指示
 - 提交前 `make ci` 全绿。用例门槛分级：现阶段为 smoke（`/api/health` 200 + `content_hash` 拼接规范）；引擎与检索落地后，上述 6 条兜底规则各配用例，缺一即视为该能力未完成。只 `git add <明确路径>`，提交后 `git status` 确认清零
 
 ## ⚠️ Ask first

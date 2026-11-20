@@ -15,8 +15,8 @@ from typing import Annotated
 
 import typer
 
-from pressme import bank
-from pressme.ingest.base import ImporterError
+from pressme.bank import service
+from pressme.bank.ingest.base import ImporterError
 
 app = typer.Typer(help="press-me · 语料批量导入", no_args_is_help=True)
 
@@ -35,7 +35,7 @@ def import_cmd(
 ) -> None:
     """导入本地 md/xml 题库（按 content_hash 去重；目录递归）。"""
     try:
-        report = bank.import_path(Path(target).expanduser())
+        report = service.import_path(Path(target).expanduser())
     except ImporterError as exc:
         typer.echo(f"导入失败：{exc}")
         raise typer.Exit(code=1) from exc

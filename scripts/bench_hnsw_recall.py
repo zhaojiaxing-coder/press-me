@@ -22,8 +22,8 @@ import time
 
 from sqlalchemy import text
 
-from pressme.config import settings
-from pressme.db import engine
+from pressme.core.config import settings
+from pressme.core.db import engine
 
 DIM = 1024
 TABLE = "bench_vectors"

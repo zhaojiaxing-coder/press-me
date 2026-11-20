@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from pressme.config import settings
+from pressme.core.config import settings
 from pressme.embedding import dashscope as _dashscope  # noqa: F401  注册实现
 from pressme.embedding import mock as _mock  # noqa: F401
 from pressme.embedding import ollama as _ollama  # noqa: F401

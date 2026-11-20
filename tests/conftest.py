@@ -16,9 +16,13 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
-import pressme.db as db_module
+import pressme.core.db as db_module
+from pressme.bank import models as _bank_models  # noqa: F401  建表注册（测试侧组合根）
+from pressme.core.db import Base
+from pressme.engine import models as _engine_models  # noqa: F401  建表注册
 from pressme.llm.base import ChatResponse
-from pressme.models import Base
+from pressme.profile import models as _profile_models  # noqa: F401  建表注册
+from pressme.report import models as _report_models  # noqa: F401  建表注册
 
 TEST_DB_URL = os.environ.get(
     "PRESSME_TEST_DB_URL",
@@ -68,7 +72,7 @@ def hermetic_embedding(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     自己 monkeypatch 成 `mock` 并 `reset_providers()`。
     """
     from pressme import embedding
-    from pressme.config import settings
+    from pressme.core.config import settings
 
     monkeypatch.setattr(settings, "embedding_provider", "dashscope")
     monkeypatch.setattr(settings, "dashscope_api_key", "")
@@ -141,7 +145,7 @@ def tmp_dist(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     用 TemporaryDirectory 而不是 pytest 的 tmp_path：后者的基目录在本机沙箱
     的 mkdir 拦截下会 EEXIST，属环境限制，与用例语义无关。
     """
-    from pressme.config import settings
+    from pressme.core.config import settings
 
     with tempfile.TemporaryDirectory() as raw:
         dist = Path(raw)

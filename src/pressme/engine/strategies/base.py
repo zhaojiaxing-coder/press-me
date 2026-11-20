@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from pressme.models import Question, Session, Turn
+from pressme.bank.models import Question
+from pressme.engine.models import Session, Turn
 
 
 class Strategy(Protocol):

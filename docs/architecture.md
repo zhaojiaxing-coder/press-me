@@ -23,11 +23,11 @@
 │         embedding/（EmbeddingProvider 协议 + 双实现 + mock）│
 ├─────────────────────────────────────────────────────┤
 │ 数据层  core/db.py（Base + session_scope；models 按域拆）│
-│         PostgreSQL 16 + pgvector（Docker Compose，目标）│
+│         PostgreSQL 16 + pgvector（make pg-up / Compose）│
 └─────────────────────────────────────────────────────┘
 ```
 
-> 图为**目标结构**；当前骨架 → 目标的迁移分期见 `openspec/changes/restructure-domain-packages/`。
+> 域优先结构已落地（2026-11-21）；未落地能力的包内文件随实现生长，不预建空壳。依赖方向由 `tests/test_structure.py` 守护。
 
 依赖方向严格自上而下：引擎层可依赖能力层与抽象层，**反向依赖为零**。能力层之间不互相 import 内部模块（bank 不 import engine；跨域只走对方 service 公开函数）。前端只经 HTTP/SSE 与后端交互：不 import 任何 Python 侧代码，不持有供应商密钥，不重算评分口径。
 
@@ -53,7 +53,7 @@ Question → EmbeddingProvider.embed() → pgvector vector 列（1024 维）
 
 ```
 Profile.skills ─┐
-查询上下文 ─────┼→ retrieve/hybrid.py → 候选题（top 20）→ strategies 消费
+查询上下文 ─────┼→ bank/retrieve/hybrid.py → 候选题（top 20）→ strategies 消费
                 │   BM25 ∥ pgvector 向量 → RRF 融合 → content_hash 去重
                 └   查询词现场嵌入；库中无向量或嵌入失败才降级纯 BM25
 ```
@@ -89,7 +89,7 @@ POST /sessions/{id}/answer
 
 ## 4. 扩展点与新增路径
 
-按 `openspec/project.md` 扩展点表的落地结构。**以下为目标结构**（域优先能力包；当前骨架 → 目标的迁移分期 P1–P3 见 `openspec/changes/restructure-domain-packages/`）：协议与注册表已就位（`llm/base`、`ingest/base`、`engine/strategies/base`、`engine/types/base`、`engine/report/base`），模块位置按变更清单迁移；存储为 PostgreSQL 16 + pgvector 单栈，现状见 §6。
+按 `openspec/project.md` 扩展点表的落地结构。**域优先结构已落地（2026-11-21）**：协议与注册表就位（`llm/base`、`bank/ingest/base`、`engine/strategies/base`、`engine/types/base`、`report/renderers/base`）；未落地能力的文件（`engine/session.py`、`grader.py`、`profile/` 服务层等）随实现生长，不预建空壳；存储为 PostgreSQL 16 + pgvector 单栈，现状见 §6。
 
 ```
 src/pressme/
@@ -185,7 +185,7 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 
 **当前骨架与目标的差距**（实现 question-bank 时一并收口，此前部署文件不代表目标形态）：
 
-- ~~存储为 SQLite~~ 已切换为 **PostgreSQL 16 + pgvector 单栈**（SQLite 路径删除）：`config.db_url` 唯一入口，`embedding` 是原生 `vector(1024)`，检索走 `<=>`；`init_db()` 建 `vector` 扩展与 HNSW 索引（`vector_cosine_ops`）；
+- ~~存储为 SQLite~~ 已切换为 **PostgreSQL 16 + pgvector 单栈**（SQLite 路径删除）：`core/config.py` 的 `db_url` 唯一入口，`embedding` 是原生 `vector(1024)`，检索走 `<=>`；`init_db()` 建 `vector` 扩展与 HNSW 索引（`vector_cosine_ops`）；
 - 结构变更不做数据迁移：旧库一律视为脏数据，`make reset-db` 重建；`init_db()` 启动时校验关键列并给出该指示；
 - ~~`docker-compose.yml` 为单服务、`Dockerfile` 用 `PRESSME_DB_PATH`~~ 已收口：compose 为 `pgvector/pgvector:pg16` + API 两服务（`depends_on: service_healthy`，端口均绑 `127.0.0.1`），`Dockerfile` 多阶段构建前端、启动时幂等 seed；本机无 compose 插件，`make pg-up` 直接用 `docker run/start` + `pg_isready` 等就绪，不依赖插件；
 - ~~CLI 命令树~~ 已收缩为单一职责：只保留 `pressme import <文件|目录>`（文件系统批量，前端做不到）与 `version`；统计/检索/排除/面试/报告一律走 HTTP 与工作台，不再维护第二套入口；

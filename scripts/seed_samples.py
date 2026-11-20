@@ -8,9 +8,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pressme.db import init_db, session_scope
-from pressme.hashing import content_hash
-from pressme.models import Question
+from pressme.bank.models import Question
+from pressme.core.db import init_db, session_scope
+from pressme.core.hashing import content_hash
+from pressme.engine import models as _engine_models  # noqa: F401  建表注册（组合根职责）
+from pressme.profile import models as _profile_models  # noqa: F401  建表注册
+from pressme.report import models as _report_models  # noqa: F401  建表注册
 
 SAMPLE_FILE = Path(__file__).resolve().parent.parent / "data" / "samples" / "questions.jsonl"
 

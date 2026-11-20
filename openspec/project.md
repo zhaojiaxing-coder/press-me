@@ -43,7 +43,7 @@ press-me 是一个**技术面试模拟器**：把个人简历与技术题库灌�
 | 9 | Embedding 供应商 | `src/pressme/embedding/` | `EmbeddingProvider` 协议（见 embedding-provider 规格）：`embed(texts) -> list[vector]`，维度由 provider 声明（默认 DashScope `text-embedding-v3` 1024 维，可切本地 Ollama） | 1 个文件 + 注册表登记 |
 | 10 | 前端视图 | `frontend/src/views/` | 每个视图 = 1 个 `.vue` + 1 条路由；数据一律来自 API | 1 个视图文件 + 1 条路由 |
 
-> 表中位置为**目标结构**；当前骨架 → 目标的迁移分期见 `openspec/changes/restructure-domain-packages/`，迁移期间以实际代码位置为准。
+> 表中位置即代码位置（域优先结构 2026-11-21 落地）；完整树见 `docs/architecture.md` §4，依赖方向由 `tests/test_structure.py` 守护。
 
 **反模式（明确禁止）**：在 `session.py` / `grader.py` 里写具体选题规则、在引擎里 import 供应商 SDK、在代码里硬编码评分维度名。这三处出现具体业务细节即视为架构退化。
 
