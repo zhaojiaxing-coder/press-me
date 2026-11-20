@@ -59,12 +59,11 @@ Profile.skills ─┐
 ### 面试流（在线，流式）
 
 ```
-GET /sessions/{id}/events（长连接，question 事件：开场首题 / 恢复重发 / 新题与追问文本）
 POST /sessions/{id}/answer
   → session.py 状态机（持久化每轮）
   → grader.py：LLMProvider.chat(json_mode=True) → Verdict JSON（每轮仅一次调用）
   → strategies[default].follow_up / next_question（消费 Verdict）
-  → answer 流：feedback（verdict.feedback 分段推送）→ done（verdict + 下一动作）
+  → answer 流：feedback（verdict.feedback 分段推送）→ done（verdict + 下一动作）→ question（下一题文本）
 ```
 
 ## 3. 关键设计决策

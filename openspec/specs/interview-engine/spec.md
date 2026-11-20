@@ -19,7 +19,7 @@ created → questioning → finished → reported
 
 ### Requirement: 会话状态机
 
-系统 SHALL 以显式状态机驱动会话，状态迁移 MUST 可持久化（PostgreSQL `sessions` / `turns` 表）。任意时刻中断进程后重启，会话 MUST 能从数据库恢复到最后状态，不丢失已完成的轮次。恢复时若最后一轮已提问但尚未作答，MUST 重发该题（经会话 events 通道的 `question` 事件，见「会话管理」），不丢弃也不跳过。
+系统 SHALL 以显式状态机驱动会话，状态迁移 MUST 可持久化（PostgreSQL `sessions` / `turns` 表）。任意时刻中断进程后重启，会话 MUST 能从数据库恢复到最后状态，不丢失已完成的轮次。恢复时若最后一轮已提问但尚未作答，MUST 在 `GET /api/sessions/{id}` 响应中返回该题（`current_question` 与未作答 Turn），不丢弃也不跳过。
 
 #### Scenario: 中断恢复
 
@@ -29,7 +29,7 @@ created → questioning → finished → reported
 #### Scenario: 恢复未作答的当前题
 
 - **WHEN** 会话最后一轮已提问但候选人尚未回答时进程中断，随后恢复
-- **THEN** 系统经 events 通道重发当前问题，候选人可继续作答；已提交回答的轮次不重发
+- **THEN** 响应中返回当前问题与未作答 Turn，候选人可继续作答；已提交回答的轮次不重发
 
 #### Scenario: 非法状态迁移
 
@@ -40,15 +40,15 @@ created → questioning → finished → reported
 
 系统 SHALL 提供会话的启动、恢复、主动结束与历史查询：
 
-- 启动：`POST /api/sessions`（可选参数 `interview_type` / `strategy` / `profile_id`，缺省 `technical` / `skill_first` / 最新画像），CLI 对应 `pressme interview start`；响应为 JSON `SessionView`（含首题），客户端随后订阅会话 events 通道（`GET /api/sessions/{id}/events`），开场首题经该通道的 `question` 事件发出；
-- 恢复：`GET /api/sessions/{id}` 返回会话状态与全部已完成轮次；重新订阅 events 通道时，未作答的当前题经 `question` 事件重发；CLI 对应 `pressme interview resume <id>`；
+- 启动：`POST /api/sessions`（可选参数 `interview_type` / `strategy` / `profile_id`，缺省 `technical` / `skill_first` / 最新画像），CLI 对应 `pressme interview start`；响应为 JSON `SessionView`（含首题 `current_question`），客户端直接渲染首题，不依赖流式事件；
+- 恢复：`GET /api/sessions/{id}` 返回会话状态、全部已完成轮次与未作答的 `current_question`；CLI 对应 `pressme interview resume <id>`；
 - 主动结束：`POST /api/sessions/{id}/finish`，CLI 对应 `pressme interview end <id>`；结束后按 report 规格触发报告；
 - 历史：`pressme interview list` 输出会话 id、时间、类型、状态与主问题数。
 
 #### Scenario: 缺省参数启动
 
 - **WHEN** 未指定任何参数启动面试且库中存在画像
-- **THEN** 会话以 `technical` 类型、`skill_first` 策略、最新画像创建，首题经 events 通道的 `question` 事件发出
+- **THEN** 会话以 `technical` 类型、`skill_first` 策略、最新画像创建，首题随 `SessionView` 返回（`current_question` 非空）
 
 #### Scenario: 主动结束
 
@@ -171,14 +171,11 @@ created → questioning → finished → reported
 
 ### Requirement: 流式交互
 
-面试问答 MUST 通过 SSE（Server-Sent Events）流式输出，事件 MUST 定义四种类型：`question`（提问）、`feedback`（评估反馈）、`done`（轮次收束含结构化 verdict）、`error`（本轮处理异常中断，载荷 `{code, message, retryable}`）。
+面试问答 MUST 通过 SSE（Server-Sent Events）流式输出，**单条流承载全部事件**，事件 MUST 定义四种类型：`question`（下一题）、`feedback`（评估反馈）、`done`（轮次收束含结构化 verdict）、`error`（本轮处理异常中断，载荷 `{code, message, retryable}`）。
 
-两条通道分工 MUST 固定：
+顺序 MUST 固定：一次 `POST /api/sessions/{id}/answer` 的响应内依次推送 `feedback` → `done` → `question`（会话收尾时无 `question`）。同一连接保证顺序，`question` MUST 在对应 `done` 之后发出，客户端 MUST NOT 在 `done` 之前渲染下一题。恢复会话不依赖事件重发：未作答的当前题随 `GET /api/sessions/{id}` 的 `current_question` 返回（见「会话管理」）。
 
-- **会话 events 通道**（`GET /api/sessions/{id}/events`，长连接）：只推送 `question` 事件——订阅建立时重发当前未作答题（开场首题与中断恢复同此语义，见「会话管理」），以及其后每道新题与追问的文本。该通道为 GET，客户端 MAY 使用原生 `EventSource`。
-- **answer 流**（`POST /api/sessions/{id}/answer`）：推送 `feedback` / `done` / `error`。`done` 携带该轮 verdict 与下一动作元数据（`next.action`）；新题与追问的文本经 events 通道的 `question` 事件到达，answer 流 MUST NOT 重复携带题目文本。
-
-每个事件 MUST 带会话内单调递增的 `id` 字段；客户端重连 events 通道时 SHOULD 携带 `Last-Event-ID` 请求补发，服务端 MUST 维护有界事件缓冲支持补发，超出缓冲无法补发时 MUST 以 `question` 事件重发当前未作答题（与「会话状态机」的恢复语义一致）。answer 流是一次性请求-响应流，MUST NOT 要求跨请求补发；其中断后按 web-ui 规格拉全量状态恢复。
+事件 `id` MUST 为会话内单调递增值，仅用于日志与乱序排查；answer 流是一次性请求-响应流，MUST NOT 要求跨请求补发，中断后按 web-ui 规格拉全量状态恢复。
 
 `done` 表示该轮已收束——包括 `evaluation_failed` 的保守收束（此时 `verdict` 为 null、`evaluation_failed = true`，`next` 仍携带换题动作）；`error` 表示该轮处理异常中断、未产出决策（含 `context_overflow`）。`error` MUST NOT 替代 `done`，`done` 也 MUST NOT 掩盖异常中断。
 
@@ -187,7 +184,7 @@ created → questioning → finished → reported
 #### Scenario: 一轮问答的流式序列
 
 - **WHEN** 候选人提交一轮回答
-- **THEN** answer 流依次返回 `feedback` 事件（verdict.feedback 正文分段推送）与 `done` 事件（含该轮 verdict 与下一动作）；下一题或追问的文本经 events 通道的 `question` 事件到达
+- **THEN** 同一 answer 流依次返回 `feedback`（verdict.feedback 分段推送）、`done`（verdict + `next.action`）、`question`（下一题文本），顺序不得颠倒
 
 #### Scenario: 评估失败轮的收束
 
@@ -211,8 +208,7 @@ CLI 与 HTTP 是同一套能力的两个入口，语义 MUST 等价（`pressme i
 | POST | `/api/sessions` | `{interview_type?, strategy?, profile_id?}` | `SessionView`（含首题） |
 | GET | `/api/sessions` | — | `SessionSummary[]` |
 | GET | `/api/sessions/{id}` | — | `SessionView`（turns 全量） |
-| GET | `/api/sessions/{id}/events` | 头：`Last-Event-ID?` | `text/event-stream`（仅 `question` 事件，长连接） |
-| POST | `/api/sessions/{id}/answer` | `{answer: str}` | `text/event-stream`（feedback / done / error） |
+| POST | `/api/sessions/{id}/answer` | `{answer: str}` | `text/event-stream`（feedback / done / question / error） |
 | POST | `/api/sessions/{id}/finish` | — | `{state: "finished"}` |
 
 ```
@@ -222,13 +218,15 @@ TurnView       = {turn_index, question_text, answer_text?, parent_turn_id?,
                   scores?, decision?, feedback?, evaluation_failed, tokens_in?, tokens_out?}
 ```
 
-SSE 事件载荷（`question` 事件载荷即当前题的 `TurnView` 字段子集）：
+SSE 事件载荷：
 
 ```
-DonePayload  = {turn_index, verdict?, evaluation_failed, next{action}}
-               verdict = {scores{key: score}, decision, reason, feedback}
-               evaluation_failed = true 时 verdict 为 null
-ErrorPayload = {code, message, retryable}
+DonePayload     = {turn_index, verdict?, evaluation_failed, next{action}}
+                  verdict = {scores{key: score}, decision, reason, feedback}
+                  evaluation_failed = true 时 verdict 为 null
+QuestionPayload = {turn_index, question_text, parent_turn_id?}
+FeedbackPayload = {content}        # 增量片段，拼接后等于 verdict.feedback
+ErrorPayload    = {code, message, retryable}
 ```
 
 错误语义：空回答或超过 `PRESSME_MAX_ANSWER_CHARS` → 400；非 `questioning` 状态提交 → 409；会话不存在 → 404；能力未实现 → 501。

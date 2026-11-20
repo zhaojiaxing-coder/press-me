@@ -28,7 +28,6 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 | 资源 | 端点 | 归属 | 状态 |
 |---|---|---|---|
 | 会话启动 / 恢复 / 结束 / 列表 | `POST /api/sessions`、`GET /api/sessions/{id}`、`POST /api/sessions/{id}/finish`、`GET /api/sessions` | interview-engine | 契约已定义（该规格「HTTP 接口」节）；仅 `POST /sessions` 占位 501，其余未注册 |
-| 会话 events 通道（question 事件 / 重连补发） | `GET /api/sessions/{id}/events` | interview-engine | 同上 |
 | 回答提交（SSE） | `POST /api/sessions/{id}/answer` | interview-engine | 契约已定义；端点占位 501 |
 | 报告 | `GET /api/sessions/{id}/report`、`GET /api/reports`、`POST /api/sessions/{id}/report/regen` | report | 契约已定义；仅 `GET /sessions/{id}/report` 占位 501，其余未注册 |
 | 题库导入 / 排除 / 统计 | `POST /api/bank/import`、`PATCH /api/questions/{id}`、`GET /api/bank/stats`、`POST /api/bank/exclude` | question-bank | 契约已定义（该规格「HTTP 接口」节）；端点未注册 |
@@ -65,13 +64,13 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 
 ### Requirement: 流式回答契约（SSE over POST）
 
-`POST /api/sessions/{id}/answer` 的 answer 流 MUST 用 `fetch` + `ReadableStream` 消费（`EventSource` 只支持 GET），MUST NOT 使用 `EventSource`；`GET /api/sessions/{id}/events` 通道 MAY 使用原生 `EventSource`。
+`POST /api/sessions/{id}/answer` 的流 MUST 用 `fetch` + `ReadableStream` 消费——`EventSource` 只支持 GET，无法承载 POST，MUST NOT 使用 `EventSource`。
 
-客户端 MUST 按 `event:` 字段分发 `question` / `feedback` / `done` / `error` 四类事件（契约见 interview-engine 规格「流式交互」：`question` 来自 events 通道，其余来自 answer 流）。分帧 MUST 按空行边界切分并保留跨 chunk 残余缓冲——单次 `read()` 可能截断半个事件或一个事件包含多帧。
+客户端 MUST 按 `event:` 字段分发 `question` / `feedback` / `done` / `error` 四类事件（契约见 interview-engine 规格「流式交互」）。分帧 MUST 按空行边界切分并保留跨 chunk 残余缓冲——单次 `read()` 可能截断半个事件或一个事件包含多帧。
 
-`error` 事件 MUST 以行内提示呈现（含 `retryable` 语义：可重试给出「重试」按钮，不可重试提示原因），MUST NOT 清空当前会话已经渲染的内容。events 通道的事件 `id` MUST 被记录，重连时以 `Last-Event-ID` 请求补发；服务端不补发时按「拉全量状态」处理。
+`error` 事件 MUST 以行内提示呈现（含 `retryable` 语义：可重试给出「重试」按钮，不可重试提示原因），MUST NOT 清空当前会话已经渲染的内容。
 
-收到 `done` 后 MUST 解锁输入框并按 `next.action` 渲染下一动作（追问或新题，题目文本经 events 通道的 `question` 事件到达）；`evaluation_failed = true` 的 `done` MUST 显示「评估缺失」标记。answer 流异常结束且未收到 `done` 时，MUST 显示可点击的「重连」，重连走 `GET /api/sessions/{id}` 拉取全量状态，MUST NOT 丢弃已渲染轮次、MUST NOT 重复提交上一次回答。events 通道断线由 `EventSource` 自动重连并携带 `Last-Event-ID`。
+收到 `done` MUST 解锁输入框并渲染 `next.action`；其后到达的 `question` MUST 渲染为下一题气泡，且 MUST NOT 因 `done` 先到而被丢弃。`evaluation_failed = true` 的 `done` MUST 显示「评估缺失」标记。流异常结束且未收到 `done` 时，MUST 显示可点击的「重连」，重连走 `GET /api/sessions/{id}` 拉取全量状态，MUST NOT 丢弃已渲染轮次、MUST NOT 重复提交上一次回答。
 
 #### Scenario: 事件被 chunk 边界截断
 
@@ -83,10 +82,10 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 - **WHEN** `feedback` 流式过程中网络中断，未收到 `done`
 - **THEN** 输入框保持锁定并出现「重连」；点击后拉取会话全量状态，已渲染轮次仍在，会话从当前轮继续
 
-#### Scenario: events 通道跨重连补发
+#### Scenario: done 与 question 的先后
 
-- **WHEN** events 通道断线后重连，携带最后收到的事件 `id`
-- **THEN** 服务端补发其后缺失的 `question` 事件；无法补发时重发当前未作答题，已渲染轮次不重复
+- **WHEN** 一轮回答提交成功，引擎决定换题
+- **THEN** 客户端先收到 `done`（verdict + `next.action`），后收到 `question`（下一题文本）；顺序颠倒视为协议违规，客户端记录告警并按「拉全量状态」兜底
 
 ### Requirement: 回答输入约束
 

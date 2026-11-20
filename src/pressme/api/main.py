@@ -72,6 +72,10 @@ class SpaStaticFiles(StaticFiles):
     """前端用 history 路由，深链（如 /report/3）需回落到 index.html，否则刷新即 404。"""
 
     async def get_response(self, path: str, scope: Scope) -> Response:
+        # 未注册的 API 路径必须 404 JSON：不能被 SPA 回落吞成 200 HTML，
+        # 也不能让 StaticFiles 对 POST 报 405（路径根本不存在，405 是误导）
+        if path == "api" or path.startswith("api/"):
+            raise StarletteHTTPException(status_code=404, detail="Not Found")
         try:
             return await super().get_response(path, scope)
         except StarletteHTTPException as exc:

@@ -30,6 +30,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`/api${path}`, { ...init, headers })
   if (!res.ok) throw new ApiError(res.status, await readDetail(res))
   if (res.status === 204) return undefined as T
+
+  const contentType = res.headers.get('content-type') ?? ''
+  if (!contentType.includes('application/json')) {
+    // 例如 SPA 回落返回的 HTML：给出可读错误，而不是让 res.json() 抛 SyntaxError
+    throw new ApiError(res.status, `响应不是 JSON（content-type: ${contentType || '缺失'}）`)
+  }
   return (await res.json()) as T
 }
 

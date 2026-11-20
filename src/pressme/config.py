@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     max_followup_depth: int = 3
     max_context_tokens: int = 8000
     max_context_turns: int = 6
+    max_answer_chars: int = 8000
 
     # 存储
     db_path: Path = Path("data/pressme.db")
