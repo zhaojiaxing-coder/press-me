@@ -125,13 +125,27 @@ export interface ProjectItem {
   highlights: string[]
 }
 
+export interface EducationView {
+  school?: string
+  major?: string
+  degree?: string
+  graduation?: string
+}
+
 export interface ProfileView {
   id: number
   skills: string[]
   projects: ProjectItem[]
-  education: { school?: string; major?: string; degree?: string; graduation?: string }
+  education: EducationView
   manually_edited: boolean
   created_at: string
+}
+
+/** PATCH /api/profiles/{id}：只提交出现过的字段，缺省字段保持原值。 */
+export interface ProfilePatch {
+  skills?: string[]
+  projects?: ProjectItem[]
+  education?: EducationView
 }
 
 /** SSE done 事件的载荷（契约见 interview-engine「HTTP 接口」的事件载荷段）。 */

@@ -429,6 +429,46 @@ select {
   font-size: 12px;
 }
 
+.field-input {
+  flex: 1;
+  min-width: 220px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  outline: none;
+}
+
+.field-input:focus,
+.json-editor:focus {
+  border-color: #c9c3b7;
+  box-shadow: 0 0 0 3px rgba(153, 60, 29, 0.07);
+}
+
+.field-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+.json-editor {
+  width: 100%;
+  min-height: 320px;
+  resize: vertical;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fcfbf8;
+  color: var(--ink);
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  tab-size: 2;
+  outline: none;
+}
+
+.json-error {
+  margin: 10px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 /* ---------- 提示与空态 ---------- */
 
 .notice {

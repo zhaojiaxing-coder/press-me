@@ -20,6 +20,7 @@ from pressme.core.db import init_db
 from pressme.engine import models as _engine_models  # noqa: F401  建表注册
 from pressme.engine.router import router as engine_router
 from pressme.profile import models as _profile_models  # noqa: F401  建表注册
+from pressme.profile.router import router as profile_router
 from pressme.report import models as _report_models  # noqa: F401  建表注册
 from pressme.report.router import router as report_router
 
@@ -51,6 +52,7 @@ def create_app() -> FastAPI:
     app.include_router(meta_router)
     app.include_router(bank_router)
     app.include_router(engine_router)
+    app.include_router(profile_router)
     app.include_router(report_router)
     web.mount_web(app)
 
