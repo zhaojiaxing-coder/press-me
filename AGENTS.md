@@ -46,7 +46,7 @@ Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL 16 / pgvector（HNSW
 
 ## 行为契约
 
-现行规格：`openspec/specs/`（7 能力，SHALL/WHEN-THEN 写法）。动手前读对应能力规格与 `docs/architecture.md` 的扩展点表。规格阶段已完成，实现顺序：question-bank（存储与嵌入已落地：PostgreSQL 16 + pgvector 单栈、EmbeddingProvider 三实现、异步嵌入入口；剩飞书 / URL 通道）→ llm-provider → interview-engine → resume-profile（PDF 解析与人工校正已落地，剩选题信号接入）→ report → web-ui。骨架与目标形态的差距清单见 `docs/architecture.md` §6。
+现行规格：`openspec/specs/`（7 能力，SHALL/WHEN-THEN 写法）。动手前读对应能力规格与 `docs/architecture.md` 的扩展点表。规格阶段已完成，实现顺序：question-bank（存储与嵌入已落地：PostgreSQL 16 + pgvector 单栈、EmbeddingProvider 三实现、异步嵌入入口；剩飞书通道（URL 通道已落地：robots + 超时 + 同域延迟））→ llm-provider → interview-engine → resume-profile（PDF 解析与人工校正已落地，剩选题信号接入）→ report → web-ui。骨架与目标形态的差距清单见 `docs/architecture.md` §6。
 
 ## 代码放置（架构速查）
 
