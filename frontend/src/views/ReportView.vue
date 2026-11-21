@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import * as echarts from 'echarts/core'
 import { RadarChart } from 'echarts/charts'
@@ -80,6 +80,11 @@ function load(): void {
   sessionId.value = Number.isFinite(parsed) && parsed > 0 ? parsed : null
   void refresh()
 }
+
+// 从会话列表或深链进入时必须直接拉取，不能等用户再点一次「加载报告」
+onMounted(() => {
+  if (sessionId.value) void refresh()
+})
 
 onBeforeUnmount(() => {
   chart?.dispose()
