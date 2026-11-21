@@ -46,6 +46,71 @@ def _split_front_matter(text: str) -> tuple[dict[str, str], str]:
     return meta, text[match.end() :]
 
 
+def parse_markdown(text: str, *, stem: str, origin: str | None = None) -> ParseOutcome:
+    """md 切题：h1 作专题，h2 及以下标题作题目边界，`答案：` 之后为 answer。
+
+    URL 通道把网页正文转成同样的「# 标题 + 正文」结构后复用本函数，
+    保证三条导入通道的切题口径只有一份实现。
+    """
+    meta, body_text = _split_front_matter(text)
+    topic = meta.get("topic", "").strip()
+    label = origin or stem
+
+    blocks: list[tuple[str, list[str]]] = []
+    for line in body_text.splitlines():
+        heading = _HEADING.match(line)
+        if heading:
+            level = len(heading.group(1))
+            title = heading.group(2).strip()
+            if level == 1:
+                topic = topic or title
+                continue
+            blocks.append((title, []))
+            continue
+        if blocks:
+            blocks[-1][1].append(line)
+
+    if not blocks:
+        raise ImporterError(f"未切分出任何题目：{label}（需要二级及以下标题作为题边界）")
+
+    questions: list[RawQuestion] = []
+    failures: list[ParseFailure] = []
+    resolved_topic = topic or stem
+
+    for title, lines in blocks:
+        body_lines: list[str] = []
+        answer_lines: list[str] = []
+        saw_mark = False
+
+        for line in lines:
+            mark = _ANSWER_MARK.match(line)
+            if mark and not saw_mark:
+                saw_mark = True
+                if mark.group(1).strip():
+                    answer_lines.append(mark.group(1).strip())
+                continue
+            (answer_lines if saw_mark else body_lines).append(line)
+
+        body = "\n".join(line for line in body_lines).strip()
+        answer = "\n".join(line for line in answer_lines).strip()
+
+        if not title:
+            failures.append(ParseFailure(where="<heading>", reason="题目标题为空"))
+            continue
+
+        questions.append(
+            RawQuestion(
+                title=title,
+                body=body or title,
+                answer=answer or None,
+                topic=meta.get("topic", resolved_topic) or resolved_topic,
+                tags=tuple(t.strip() for t in meta.get("tags", "").split(",") if t.strip()),
+            )
+        )
+
+    return ParseOutcome(topic=resolved_topic, questions=tuple(questions), failures=tuple(failures))
+
+
 @register_importer("local_file")
 class LocalFileImporter:
     """md / xml 双格式导入器。"""
@@ -72,65 +137,7 @@ class LocalFileImporter:
     # ---------- markdown ----------
 
     def _parse_markdown(self, text: str, path: Path) -> ParseOutcome:
-        meta, body_text = _split_front_matter(text)
-        stem = path.stem
-        topic = meta.get("topic", "").strip()
-
-        blocks: list[tuple[str, list[str]]] = []
-        for line in body_text.splitlines():
-            heading = _HEADING.match(line)
-            if heading:
-                level = len(heading.group(1))
-                title = heading.group(2).strip()
-                if level == 1:
-                    topic = topic or title
-                    continue
-                blocks.append((title, []))
-                continue
-            if blocks:
-                blocks[-1][1].append(line)
-
-        if not blocks:
-            raise ImporterError(f"未切分出任何题目：{path}（需要二级及以下标题作为题边界）")
-
-        questions: list[RawQuestion] = []
-        failures: list[ParseFailure] = []
-        resolved_topic = topic or stem
-
-        for title, lines in blocks:
-            body_lines: list[str] = []
-            answer_lines: list[str] = []
-            saw_mark = False
-
-            for line in lines:
-                mark = _ANSWER_MARK.match(line)
-                if mark and not saw_mark:
-                    saw_mark = True
-                    if mark.group(1).strip():
-                        answer_lines.append(mark.group(1).strip())
-                    continue
-                (answer_lines if saw_mark else body_lines).append(line)
-
-            body = "\n".join(line for line in body_lines).strip()
-            answer = "\n".join(line for line in answer_lines).strip()
-
-            if not title:
-                failures.append(ParseFailure(where="<heading>", reason="题目标题为空"))
-                continue
-
-            questions.append(
-                RawQuestion(
-                    title=title,
-                    body=body or title,
-                    answer=answer or None,
-                    topic=meta.get("topic", resolved_topic) or resolved_topic,
-                    tags=tuple(t.strip() for t in meta.get("tags", "").split(",") if t.strip()),
-                )
-            )
-
-        return ParseOutcome(
-            topic=resolved_topic, questions=tuple(questions), failures=tuple(failures)
-        )
+        return parse_markdown(text, stem=path.stem, origin=str(path))
 
     # ---------- xml ----------
 

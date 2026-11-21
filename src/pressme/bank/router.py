@@ -34,19 +34,24 @@ router = APIRouter(prefix="/api")
 
 @router.post("/bank/import", response_model=ImportResultModel)
 def import_corpus(payload: ImportRequest) -> ImportResultModel:
-    if payload.channel != "file":
+    if payload.channel == "feishu":
         raise HTTPException(
             status_code=501,
-            detail=(
-                f"{payload.channel} 通道待实现"
-                "（规格：question-bank「外部 URL 导入」/「飞书文档同步」）"
-            ),
+            detail="feishu 通道待实现（规格：question-bank「飞书文档同步」）",
         )
     try:
-        report = service.import_path(payload.target, auto_embed=payload.auto_embed)
+        if payload.channel == "url":
+            # 单页抓取：规格要求同步返回 ImportResult，不引入轮询
+            report = service.import_url(payload.target, auto_embed=payload.auto_embed)
+        else:
+            report = service.import_path(payload.target, auto_embed=payload.auto_embed)
     except ImporterError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    return _to_import_model(report)
+
+
+def _to_import_model(report: service.ImportReport) -> ImportResultModel:
     return ImportResultModel(
         channel=report.channel,
         added=report.added,

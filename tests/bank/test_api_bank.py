@@ -53,9 +53,9 @@ def test_search_reports_degraded_channel(temp_db: None) -> None:
     assert payload["notes"]
 
 
-def test_import_url_is_explicitly_unimplemented(temp_db: None) -> None:
+def test_import_feishu_is_explicitly_unimplemented(temp_db: None) -> None:
     client = TestClient(app)
-    resp = client.post("/api/bank/import", json={"channel": "url", "target": "https://example.com"})
+    resp = client.post("/api/bank/import", json={"channel": "feishu", "target": "fldcnXXXX"})
 
     assert resp.status_code == 501
     assert "待实现" in resp.json()["detail"]

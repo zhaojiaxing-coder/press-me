@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -18,8 +19,9 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from pressme import embedding as embedding_module
 from pressme.bank import jobs
-from pressme.bank.ingest.base import ImporterError
+from pressme.bank.ingest.base import ImporterError, ParseOutcome
 from pressme.bank.ingest.local_file import LocalFileImporter
+from pressme.bank.ingest.web_url import WebUrlImporter
 from pressme.bank.jobs import Job
 from pressme.bank.models import EMBEDDING_DIM, Question
 from pressme.bank.retrieve import pgvector as vector_channel
@@ -94,11 +96,12 @@ class SearchOutcome:
 SUPPORTED_SUFFIXES = frozenset({".md", ".markdown", ".xml"})
 
 
-def _import_one(path: Path) -> FileImport:
-    """单个文件：解析 → 按 (content_hash, source) 幂等入库。文件级失败抛 ImporterError。"""
-    outcome = LocalFileImporter().parse(path)
-    source = f"local:{path.stem}"
+def _persist(outcome: ParseOutcome, source: str) -> tuple[int, int, tuple[FailedItem, ...]]:
+    """按 (content_hash, source) 幂等入库，返回 (added, skipped, 条目级失败)。
 
+    三条导入通道共用：规格「存储形态」要求所有通道产出一致 schema，
+    因此落库口径只允许有一份实现。
+    """
     added = skipped = 0
     with session_scope() as session:
         for item in outcome.questions:
@@ -112,7 +115,7 @@ def _import_one(path: Path) -> FileImport:
                 skipped += 1
                 continue
 
-            # 查后插不原子：并发导入同一文件时靠 savepoint 隔离，冲突记为跳过
+            # 查后插不原子：并发导入同一来源时靠 savepoint 隔离，冲突记为跳过
             try:
                 with session.begin_nested():
                     session.add(
@@ -133,13 +136,38 @@ def _import_one(path: Path) -> FileImport:
                 continue
             added += 1
 
+    failures = tuple(FailedItem(where=item.where, reason=item.reason) for item in outcome.failures)
+    return added, skipped, failures
+
+
+def _import_one(path: Path) -> FileImport:
+    """单个文件：解析 → 按 (content_hash, source) 幂等入库。文件级失败抛 ImporterError。"""
+    outcome = LocalFileImporter().parse(path)
+    added, skipped, failed = _persist(outcome, f"local:{path.stem}")
+
     return FileImport(
         path=str(path),
         added=added,
         skipped=skipped,
-        failed=tuple(FailedItem(where=item.where, reason=item.reason) for item in outcome.failures),
+        failed=failed,
         topic=outcome.topic,
     )
+
+
+def import_url(url: str, *, auto_embed: bool | None = None) -> ImportReport:
+    """一次性抓取网页入库（规格「外部 URL 导入」），source 记为 `url:<域名>`。"""
+    outcome = WebUrlImporter().parse(url)
+    host = urlsplit(url).netloc or url
+    added, skipped, failed = _persist(outcome, f"url:{host}")
+
+    report = ImportReport(
+        channel="url",
+        added=added,
+        skipped=skipped,
+        failed=failed,
+        topic=outcome.topic,
+    )
+    return _with_auto_embed(report, auto_embed)
 
 
 def import_path(target: str | Path, *, auto_embed: bool | None = None) -> ImportReport:

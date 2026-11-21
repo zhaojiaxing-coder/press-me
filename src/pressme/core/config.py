@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     feishu_app_id: str = ""
     feishu_app_secret: str = ""
 
+    # URL 导入：单页抓取超时（规格「外部 URL 导入」默认 15s）
+    url_fetch_timeout_seconds: float = 15.0
+
     # 面试参数（上限按主问题数计，追问不计入；见 interview-engine 规格）
     max_questions: int = 12
     max_followup_depth: int = 3
