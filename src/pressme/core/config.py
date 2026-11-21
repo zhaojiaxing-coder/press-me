@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     dashscope_embedding_model: str = "text-embedding-v3"
     ollama_embedding_model: str = "nomic-embed-text"
     auto_embed: bool = True
+    # 查询词现场嵌入：同 provider/模型/维度/查询词的短 TTL 复用；0 表示关闭
+    query_embed_ttl_seconds: float = 300.0
+    query_embed_cache_size: int = 128
 
     # 飞书同步
     feishu_app_id: str = ""

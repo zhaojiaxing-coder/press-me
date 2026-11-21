@@ -436,9 +436,9 @@ def search(
 ) -> SearchOutcome:
     """混合检索入口：BM25 + 向量 + RRF + content_hash 去重。
 
-    `query_vector` 未显式给出时，用当前 EmbeddingProvider 现场嵌入查询词；
-    库中尚无任何向量时不发多余的 API 调用，直接走纯 BM25。
-    嵌入失败按规格降级（日志 + notes 双留痕），不向调用方抛错。
+    `query_vector` 未显式给出时，用当前 EmbeddingProvider 嵌入查询词；相同查询
+    在短 TTL 内复用成功向量。库中尚无任何向量时不发多余的 API 调用，直接走纯 BM25。
+    嵌入失败按规格降级（日志 + notes 双留痕），不向调用方抛错，也不缓存失败。
     """
     notes: list[str] = []
 
@@ -507,6 +507,16 @@ def _embed_query(session: Session, query: str) -> tuple[list[float] | None, str 
 
     try:
         provider = resolve_provider()
+    except EmbeddingError as exc:
+        return None, f"查询嵌入失败，仅 BM25：{exc}"
+
+    model = str(getattr(provider, "model", ""))
+    cache_key = (provider.name, model, provider.dimension, query)
+    cached = embedding_module.query_vectors.get(cache_key)
+    if cached is not None:
+        return cached, None
+
+    try:
         result = embedding_module.embed_with_retry(provider, [query], per_item=False)
     except EmbeddingError as exc:
         return None, f"查询嵌入失败，仅 BM25：{exc}"
@@ -514,6 +524,7 @@ def _embed_query(session: Session, query: str) -> tuple[list[float] | None, str 
     vector = result.vectors[0]
     if vector is None:  # pragma: no cover - per_item=False 时以异常表达失败
         return None, "查询嵌入无结果，仅 BM25"
+    embedding_module.query_vectors.put(cache_key, vector)
     return vector, None
 
 

@@ -18,8 +18,13 @@ from pressme.embedding.base import (
     EmbeddingProvider,
     embed_with_retry,
 )
+from pressme.embedding.query_cache import QueryEmbeddingCache
 
 _CACHE: dict[str, EmbeddingProvider] = {}
+query_vectors = QueryEmbeddingCache(
+    ttl_seconds=settings.query_embed_ttl_seconds,
+    max_entries=settings.query_embed_cache_size,
+)
 
 
 def get_provider(name: str | None = None) -> EmbeddingProvider:
@@ -40,8 +45,9 @@ def get_provider(name: str | None = None) -> EmbeddingProvider:
 
 
 def reset_providers() -> None:
-    """清缓存。改配置后（含测试 monkeypatch）必须调用，否则取到旧实例。"""
+    """改配置后同时清供应商与查询向量，避免跨模型复用旧结果。"""
     _CACHE.clear()
+    query_vectors.clear()
 
 
 __all__ = [
@@ -50,7 +56,9 @@ __all__ = [
     "EmbedBatchResult",
     "EmbeddingError",
     "EmbeddingProvider",
+    "QueryEmbeddingCache",
     "embed_with_retry",
     "get_provider",
+    "query_vectors",
     "reset_providers",
 ]
