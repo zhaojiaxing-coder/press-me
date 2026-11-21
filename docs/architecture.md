@@ -82,14 +82,14 @@ POST /sessions/{id}/answer
 | 对话传输 | SSE | 单向流式、断线可重连、比 WS 轻 | WebSocket：面试无需双向高频，WS 徒增复杂度 |
 | LLM 调用 | 协议 + 录放 mock | 单测离线、CI 无密钥、可换供应商 | 直连 SDK：锁死供应商，测试发真实请求 |
 | 状态持久化 | PostgreSQL + 显式状态机 | 中断可恢复；状态迁移可单测；与 pgvector 同库，向量与业务数据免双源同步 | 内存态：进程一死面试全丢 |
-| 简历隐私 | 本地解析，原文不进库 | 简历是敏感数据，.gitignore 硬边界 | 调云端解析 API：隐私红线 |
+| 简历隐私 | 本地解析，原文只留本地库、不进仓库与响应 | 简历是敏感数据，.gitignore 硬边界 | 调云端解析 API：隐私红线 |
 | 语料版权 | 离线一次性导入 | 第三方题库原文不进仓库 | 运行时爬取：反爬/版权/稳定性 |
 | 前端 | Vue 3 + Vite + TS 单页应用，构建产物由 FastAPI 静态挂载 | 视图从 1 个增至 5 个（面试 / 报告 / 题库 / 画像 / 会话列表），流式状态、路由与图表用框架表达的成本低于手写；TS 为作者指定，Vue 3 有存量经验；产物是纯静态，运行时不引 Node | 原生 JS 单页（原方案，已弃用：5 视图手写状态与路由的维护成本高于构建链）；Nuxt/Next SSR（本地单用户无收益，多一层 Node 服务）；Element Plus 等组件库（界面以自定义聊天/报告布局为主，样式覆盖成本不划算）；Svelte（产物更小，但无存量经验、招聘信号弱） |
 | 前端流式 | `fetch` + `ReadableStream` 解析 `text/event-stream` | 回答经 `POST` 提交，`EventSource` 只支持 GET，无法承载；可携带请求体与自定义头 | `EventSource` + 答案塞 URL（长度与语义都不合适）；WebSocket（面试无需双向高频） |
 
 ## 4. 扩展点与新增路径
 
-按 `openspec/project.md` 扩展点表的落地结构。**域优先结构已落地（2026-11-21）**：协议与注册表就位（`llm/base`、`bank/ingest/base`、`engine/strategies/base`、`engine/types/base`、`report/renderers/base`）；未落地能力的文件（`engine/session.py`、`grader.py`、`profile/` 服务层等）随实现生长，不预建空壳；存储为 PostgreSQL 16 + pgvector 单栈，现状见 §6。
+按 `openspec/project.md` 扩展点表的落地结构。**域优先结构已落地（2026-11-21）**：协议与注册表就位（`llm/base`、`bank/ingest/base`、`engine/strategies/base`、`engine/types/base`、`report/renderers/base`）；未落地能力的文件（`engine/session.py`、`grader.py`、`llm/` 供应商实现等）随实现生长，不预建空壳；存储为 PostgreSQL 16 + pgvector 单栈，现状见 §6。
 
 ```
 src/pressme/
@@ -102,11 +102,12 @@ src/pressme/
 │   ├── dashscope.py       #   默认实现
 │   ├── ollama.py          #   本地实现
 │   └── mock.py            #   录放 mock（测试用）
-├── embedding/             # seam：EmbeddingProvider（base 协议/注册表 + dashscope/ollama/mock）
+├── embedding/             # seam：EmbeddingProvider（base 协议/注册表 + dashscope/ollama/mock + 查询缓存）
 │   ├── base.py            #   协议 + 注册表
 │   ├── dashscope.py       #   默认实现（text-embedding-v3，1024 维）
 │   ├── ollama.py          #   本地实现
-│   └── mock.py            #   确定性 mock（hash 派生固定向量，测试用）
+│   ├── mock.py            #   确定性 mock（hash 派生固定向量，测试用）
+│   └── query_cache.py     #   查询词嵌入的有界 TTL+LRU 缓存（失败不缓存）
 ├── bank/                  # 能力：question-bank
 │   ├── router.py          #   /api/bank/*、/api/questions、/api/search、/api/bank/jobs
 │   ├── schemas.py         #   ImportResult / QuestionView / SearchResult / JobStatus
