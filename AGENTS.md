@@ -35,7 +35,7 @@ make bench-recall                                 # 召回：ANN vs 精确，含
 cd frontend && npm ci && npm run build    # 产物 → src/pressme/web/dist/
 cd frontend && npm run dev                # Vite :5173，/api 代理到 :8000
 cd frontend && npm run type-check         # vue-tsc --noEmit
-cd frontend && npm test                   # vitest（SSE 分帧）
+cd frontend && npm test                   # vitest（SSE、输入判定、画像 JSON、组件渲染）
 ```
 
 ## Tech stack
@@ -46,7 +46,7 @@ Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL 16 / pgvector（HNSW
 
 ## 行为契约
 
-现行规格：`openspec/specs/`（7 能力，SHALL/WHEN-THEN 写法）。动手前读对应能力规格与 `docs/architecture.md` 的扩展点表。规格阶段已完成，实现顺序：question-bank（存储与嵌入已落地：PostgreSQL 16 + pgvector 单栈、EmbeddingProvider 三实现、异步嵌入入口；剩飞书 / URL 通道）→ llm-provider → interview-engine → resume-profile → report → web-ui。骨架与目标形态的差距清单见 `docs/architecture.md` §6。
+现行规格：`openspec/specs/`（7 能力，SHALL/WHEN-THEN 写法）。动手前读对应能力规格与 `docs/architecture.md` 的扩展点表。规格阶段已完成，实现顺序：question-bank（存储与嵌入已落地：PostgreSQL 16 + pgvector 单栈、EmbeddingProvider 三实现、异步嵌入入口；剩飞书 / URL 通道）→ llm-provider → interview-engine → resume-profile（PDF 解析与人工校正已落地，剩选题信号接入）→ report → web-ui。骨架与目标形态的差距清单见 `docs/architecture.md` §6。
 
 ## 代码放置（架构速查）
 

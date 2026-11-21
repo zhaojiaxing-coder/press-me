@@ -4,7 +4,7 @@
 
 把面试会话、报告、题库与画像暴露为可在浏览器操作的单一工作台。前端是独立 TypeScript 工程，构建产物由 FastAPI 静态挂载；本规格定义视图契约、流式渲染、错误降级与「不复制后端口径」的边界。
 
-**状态**：已实现工作台外壳与 5 个视图（面试 / 会话 / 报告 / 题库 / 画像），构建产物由 FastAPI 挂载；业务接口未实现时按 501 降级，不伪造数据。原静态骨架页已删除，不保留第二套界面。视图层 MUST 项仅剩画像 JSON 原地校正未落地（依赖 `/api/profiles`），其余缺口见 `docs/todo.md`。
+**状态**：已实现工作台外壳与 5 个视图（面试 / 会话 / 报告 / 题库 / 画像），构建产物由 FastAPI 挂载；业务接口未实现时按 501 降级，不伪造数据。原静态骨架页已删除，不保留第二套界面。画像导入、结构化展示与 JSON 原地校正已接通并带字段级校验；剩余缺口见 `docs/todo.md`。
 
 ## 技术选型
 
@@ -32,7 +32,7 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 | 回答提交（SSE） | `POST /api/sessions/{id}/answer` | interview-engine | 契约已定义；端点占位 501 |
 | 报告 | `GET /api/sessions/{id}/report`、`GET /api/reports`、`POST /api/sessions/{id}/report/regen` | report | 契约已定义；仅 `GET /sessions/{id}/report` 占位 501，其余未注册 |
 | 题库导入 / 排除 / 统计 / 检索 | `POST /api/bank/import`、`PATCH /api/questions/{id}`、`GET /api/bank/stats`、`POST /api/bank/exclude`、`GET /api/questions`、`GET /api/search` | question-bank | 契约已定义（该规格「HTTP 接口」节）；file 通道与统计 / 排除 / 题目浏览 / 检索已实现，url / feishu 通道 501 |
-| 画像导入 / 校正 | `POST /api/profiles`、`PATCH /api/profiles/{id}`、`GET /api/profiles/current` | resume-profile | 契约已定义（该规格「HTTP 接口」节）；端点未注册 |
+| 画像导入 / 校正 | `POST /api/profiles`、`PATCH /api/profiles/{id}`、`GET /api/profiles/current` | resume-profile | 已注册：本地 PDF 解析、当前画像、原地 PATCH（`manually_edited`） |
 
 > 口径原则：HTTP 契约由各归属能力规格定义（CLI 只承担文件系统批量导入，与 file 通道语义等价），本规格只依赖响应形态，不复述业务规则；新增端点时改归属规格，不改本表以外的内容。
 >

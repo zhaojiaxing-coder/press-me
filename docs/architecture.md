@@ -131,7 +131,10 @@ src/pressme/
 │   ├── service.py         #   聚合（均分 / 强弱项 / tokens）
 │   ├── models.py          #   InterviewScore
 │   └── renderers/         #   扩展点 #8：base / markdown
-├── profile/               # 能力：resume-profile（落地时建包，不预建空壳）
+├── profile/               # 能力：resume-profile
+│   ├── parser.py          #   pypdf 本地取文 + 技能/项目/教育启发式解析（不发远端）
+│   ├── service.py         #   新增画像 / current / PATCH 原地校正
+│   └── models.py          #   Education / Project（解析与 HTTP 共用）
 ├── api/                   # 组合根：只装配，无业务
 │   ├── main.py            #   create_app：挂各域 router + lifespan
 │   ├── meta.py            #   /api/health、/api/meta（跨域运行期口径）
@@ -171,7 +174,8 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 | 面试引擎 | MockProvider 录放 → 断言状态迁移、兜底规则（追问上限/主问题上限/不重题/耗尽收尾） | 否 |
 | 报告 | 构造 turns → 断言结构与失败轮排除 | 否 |
 | API | FastAPI TestClient + mock provider | 否 |
-| 前端 | Vitest 单测。现状：仅 SSE 分帧器（chunk 截断 / 多帧同包，`sse.test.ts`）；目标补齐：IME 组合态、禁用条件、组件测试渲染报告/会话只读契约字段（缺口见 docs/todo.md） | 否 |
+| 画像 | 中文简历样本 → 断言技能去重、项目字段、教育；扫描件 422 不写库；PATCH 只覆盖显式字段并标记 `manually_edited`，`raw_text` 不出现在任何响应 | 否 |
+| 前端 | Vitest：SSE 分帧、输入判定、画像 JSON 字段定位、组件级断言（报告缺失轮、报告深链自动加载、追问气泡缩进、画像导入与校正） | 否 |
 
 测试基线原则（分阶段）：现阶段用例门槛为 smoke——服务可启动（`/api/health` 200）与跨通道去重规范（`content_hash` 拼接）。引擎与检索落地后，每条「兜底规则」（追问上限随配置、主问题上限、evaluation_failed 不中断且不计均分、嵌入失败降级 BM25、会话内不重题、题库耗尽收尾、excluded 题不召回）必须有对应用例，缺一条即视为该能力未完成；对声称的守卫，变异测试验证（种假违规 → 测试翻红）。
 
@@ -191,4 +195,6 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 - ~~CLI 命令树~~ 已收缩为单一职责：只保留 `pressme import <文件|目录>`（文件系统批量，前端做不到）与 `version`；统计/检索/排除/面试/报告一律走 HTTP 与工作台，不再维护第二套入口；
 - ~~`max_turns` 更名 `max_questions`、`InterviewScore` 四固定列改 JSON~~ 已收口：配置字段与模型均跟随 `config/rubric.yaml`（扩展点 #5 的「改配置零代码」由此成立）。
 - ~~前端骨架页未挂载、`GET /` 404~~ 已收口：`frontend/`（Vue 3 + TS）构建产物由 FastAPI 挂载，未构建时 `/` 返回提示页，深链回落与 `/api` 优先级均有回归用例；骨架页已删除。
+- ~~画像只能读不能改~~ 已收口：`profile/` 本地解析 PDF、`/api/profiles` 提供导入 / current / PATCH，画像页可 JSON 原地校正并定位字段错误；简历原文与来源路径只留库、不进响应。选题信号属引擎消费侧，见 todo。
+- ~~查询词每次现场嵌入都重复计费~~ 已收口：`embedding/query_cache.py` 按 provider / 模型 / 维度 / 原查询词做有界 TTL+LRU 缓存，失败不缓存，模型切换由 key 隔离；`reset_providers()` 同时清空。
 - ~~Docker 链未实测~~ 已实测（2026-11-20，本机 Docker Desktop）：`docker build` → 独立 bridge 网络内起 PG + API → `/api/health` 200、`/api/bank/stats` total=20（启动 seed 生效）、`/api/meta` 可读、`/` 返回 index.html 且 `/assets/*.js` 200（114 KB）、深链 `/bank` 200、未注册 `/api/nope` 为 JSON 404；嵌入链路 202 → 轮询 `done`（mock provider，20/20）；无 Key 时全量重嵌落 `state=failed` 且逐条给出原因，已有向量未被破坏。构建期 `pip install` 走 `PIP_INDEX_URL` / `PIP_TIMEOUT` 构建参数（直连 PyPI 在本机会 read timeout）。
