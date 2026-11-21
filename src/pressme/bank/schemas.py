@@ -85,7 +85,9 @@ class EmbedRequest(BaseModel):
     all: bool = False
 
 
-class EmbedAcceptedModel(BaseModel):
+class JobAcceptedModel(BaseModel):
+    """202 受理回执：嵌入与飞书同步共用（进度看 GET /bank/jobs/{id}）。"""
+
     job_id: str
     total: int
 

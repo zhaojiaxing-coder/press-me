@@ -5,20 +5,20 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from pressme.bank import jobs as job_registry
 from pressme.bank import service
 from pressme.bank.ingest.base import ImporterError
 from pressme.bank.schemas import (
     AffectedModel,
-    EmbedAcceptedModel,
     EmbedRequest,
     ExcludeRequest,
     FailedItemModel,
     HitModel,
     ImportRequest,
     ImportResultModel,
+    JobAcceptedModel,
     JobStatusModel,
     QuestionModel,
     QuestionPatch,
@@ -32,13 +32,24 @@ from pressme.embedding import DimensionMismatchError, EmbeddingError
 router = APIRouter(prefix="/api")
 
 
-@router.post("/bank/import", response_model=ImportResultModel)
-def import_corpus(payload: ImportRequest) -> ImportResultModel:
+@router.post("/bank/import", response_model=None)
+def import_corpus(
+    payload: ImportRequest, response: Response
+) -> ImportResultModel | JobAcceptedModel:
+    """三通道导入。file / url 同步返回 `ImportResult`；feishu 返回 202 + job。
+
+    规格「HTTP 接口」：长任务（飞书同步、嵌入）以 202 + job_id 返回，
+    单文件与单页不得无谓引入轮询。
+    """
     if payload.channel == "feishu":
-        raise HTTPException(
-            status_code=501,
-            detail="feishu 通道待实现（规格：question-bank「飞书文档同步」）",
-        )
+        try:
+            job = service.start_feishu_sync(payload.target)
+        except ImporterError as exc:
+            # 凭证缺失 / 权限不足 / 清单拉取失败都在 202 之前报，不进后台
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        response.status_code = 202
+        return JobAcceptedModel(job_id=job.job_id, total=job.total)
+
     try:
         if payload.channel == "url":
             # 单页抓取：规格要求同步返回 ImportResult，不引入轮询
@@ -105,8 +116,8 @@ def exclude_questions(payload: ExcludeRequest) -> AffectedModel:
     return AffectedModel(affected=affected)
 
 
-@router.post("/bank/embed", response_model=EmbedAcceptedModel, status_code=202)
-def embed_questions(payload: EmbedRequest) -> EmbedAcceptedModel:
+@router.post("/bank/embed", response_model=JobAcceptedModel, status_code=202)
+def embed_questions(payload: EmbedRequest) -> JobAcceptedModel:
     """异步嵌入：202 + job_id，进度经 `GET /api/bank/jobs/{job_id}` 轮询。
 
     维度不符、供应商不可用在这里就报 400——不能让前端拿到 202 却永远等不到结果。
@@ -115,7 +126,7 @@ def embed_questions(payload: EmbedRequest) -> EmbedAcceptedModel:
         job = service.start_embed_job(all=payload.all)
     except (DimensionMismatchError, EmbeddingError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return EmbedAcceptedModel(job_id=job.job_id, total=job.total)
+    return JobAcceptedModel(job_id=job.job_id, total=job.total)
 
 
 @router.get("/bank/jobs/{job_id}", response_model=JobStatusModel)

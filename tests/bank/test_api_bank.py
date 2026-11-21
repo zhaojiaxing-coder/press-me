@@ -53,14 +53,6 @@ def test_search_reports_degraded_channel(temp_db: None) -> None:
     assert payload["notes"]
 
 
-def test_import_feishu_is_explicitly_unimplemented(temp_db: None) -> None:
-    client = TestClient(app)
-    resp = client.post("/api/bank/import", json={"channel": "feishu", "target": "fldcnXXXX"})
-
-    assert resp.status_code == 501
-    assert "待实现" in resp.json()["detail"]
-
-
 def test_import_missing_file_is_400_with_reason(temp_db: None) -> None:
     client = TestClient(app)
     resp = client.post("/api/bank/import", json={"channel": "file", "target": "nope.md"})

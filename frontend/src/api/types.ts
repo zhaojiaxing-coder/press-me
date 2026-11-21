@@ -107,6 +107,9 @@ export interface EmbedAccepted {
   total: number
 }
 
+/** 202 受理回执（飞书文件夹同步用；形状与嵌入一致，语义不同故另立名）。 */
+export type JobAccepted = EmbedAccepted
+
 /** 长任务进度（GET /api/bank/jobs/{id}，嵌入与飞书同步共用）。 */
 export interface JobStatus {
   job_id: string

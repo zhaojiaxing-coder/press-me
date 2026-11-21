@@ -28,8 +28,9 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False
 
 # 当前 schema 的关键列：缺任意一个说明库是旧结构
 _REQUIRED_COLUMNS: dict[str, frozenset[str]] = {
-    "questions": frozenset({"excluded", "embedding", "embedded_at"}),
+    "questions": frozenset({"excluded", "excluded_by_sync", "embedding", "embedded_at"}),
     "interview_scores": frozenset({"dimensions_json", "profile_snapshot"}),
+    "sync_state": frozenset({"folder_token", "doc_token", "last_update_time", "missing_at"}),
 }
 
 

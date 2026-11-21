@@ -4,7 +4,14 @@ import { computed, onMounted, ref } from 'vue'
 import { ApiError, api } from '../api/client'
 import { useResource } from '../composables/useResource'
 import EmptyState from '../components/EmptyState.vue'
-import type { BankStats, EmbedAccepted, ImportResult, JobStatus, QuestionView } from '../api/types'
+import type {
+  BankStats,
+  EmbedAccepted,
+  ImportResult,
+  JobAccepted,
+  JobStatus,
+  QuestionView,
+} from '../api/types'
 
 const { data: stats, error: statsError, refresh: refreshStats } = useResource<BankStats>(() =>
   api<BankStats>('/bank/stats'),
@@ -18,6 +25,10 @@ const target = ref('')
 const submitting = ref(false)
 const importError = ref<string | null>(null)
 const result = ref<ImportResult | null>(null)
+// 飞书同步走 202 + job：结果不是 ImportResult，另用一组状态承载
+const importNotice = ref<string | null>(null)
+const importProgress = ref<{ processed: number; total: number } | null>(null)
+const importFailures = ref<{ target: string; reason: string }[]>([])
 
 const channelHint: Record<string, string> = {
   file: '本地 md / xml 路径',
@@ -31,17 +42,34 @@ async function runImport(): Promise<void> {
   submitting.value = true
   importError.value = null
   result.value = null
+  importNotice.value = null
+  importFailures.value = []
 
   try {
-    result.value = await api<ImportResult>('/bank/import', {
+    const payload = await api<ImportResult | JobAccepted>('/bank/import', {
       method: 'POST',
       body: JSON.stringify({ channel: channel.value, target: target.value.trim() }),
     })
+    if ('job_id' in payload) {
+      // 飞书文件夹同步：202 + job，进度与逐篇失败都以后端为准
+      importProgress.value = { processed: 0, total: payload.total }
+      const job = await pollJob(payload.job_id, (tick) => {
+        importProgress.value = { processed: tick.processed, total: tick.total }
+      })
+      importFailures.value = job.failed
+      importNotice.value =
+        job.state === 'failed'
+          ? `同步失败：${job.message ?? '未知原因'}`
+          : `同步完成：${job.total} 篇文档，失败 ${job.failed.length} 篇`
+    } else {
+      result.value = payload
+    }
     await Promise.all([refreshStats(), refreshList()])
   } catch (err) {
     importError.value = err instanceof ApiError ? err.message : String(err)
   } finally {
     submitting.value = false
+    importProgress.value = null
   }
 }
 
@@ -95,11 +123,15 @@ const missing = computed(() => {
   return Math.max(0, stats.value.total - stats.value.embedded)
 })
 
-async function pollJob(jobId: string): Promise<JobStatus> {
-  // 前端只轮询、不自造进度口径：state 由后端给（running / done / failed）
+async function pollJob(
+  jobId: string,
+  onTick?: (job: JobStatus) => void,
+): Promise<JobStatus> {
+  // 前端只轮询、不自造进度口径：state 由后端给（running / done / failed）。
+  // onTick 由调用方决定把进度放到哪个面板（嵌入与飞书同步各有自己的状态）。
   for (let attempt = 0; attempt < 1800; attempt += 1) {
     const job = await api<JobStatus>(`/bank/jobs/${jobId}`)
-    embedProgress.value = { processed: job.processed, total: job.total }
+    onTick?.(job)
     if (job.state !== 'running') return job
     await new Promise((resolve) => setTimeout(resolve, 400))
   }
@@ -120,7 +152,9 @@ async function runEmbed(all: boolean): Promise<void> {
     })
     embedProgress.value = { processed: 0, total: accepted.total }
 
-    const job = await pollJob(accepted.job_id)
+    const job = await pollJob(accepted.job_id, (tick) => {
+      embedProgress.value = { processed: tick.processed, total: tick.total }
+    })
     if (job.state === 'failed') {
       embedError.value = job.message ?? '嵌入任务失败'
     } else {
@@ -176,6 +210,7 @@ onMounted(() => {
       <div class="row">
         <select
           v-model="channel"
+          aria-label="导入通道"
           style="padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff"
         >
           <option value="file">本地文件</option>
@@ -184,6 +219,7 @@ onMounted(() => {
         </select>
         <input
           v-model="target"
+          aria-label="导入来源"
           :placeholder="channelHint[channel]"
           style="flex: 1; min-width: 260px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px"
           @keydown.enter="runImport"
@@ -198,6 +234,17 @@ onMounted(() => {
       </p>
 
       <div v-if="importError" class="notice error" style="margin-top: 10px">{{ importError }}</div>
+      <div v-if="importProgress" class="notice info" style="margin-top: 10px">
+        后台同步中：{{ importProgress.processed }} / {{ importProgress.total }} 篇
+      </div>
+      <div v-if="importNotice" class="notice info" style="margin-top: 10px">
+        {{ importNotice }}
+        <ul v-if="importFailures.length" style="margin: 6px 0 0 18px">
+          <li v-for="item in importFailures" :key="item.target + item.reason">
+            <span class="mono">{{ item.target }}</span>：{{ item.reason }}
+          </li>
+        </ul>
+      </div>
       <div v-if="result" class="notice info" style="margin-top: 10px">
         新增 {{ result.added }} · 跳过 {{ result.skipped }} · 失败 {{ result.failed.length }}
         <ul v-if="result.failed.length" style="margin: 6px 0 0 18px">

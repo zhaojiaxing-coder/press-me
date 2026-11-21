@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -20,10 +20,17 @@ from sqlalchemy.sql.elements import ColumnElement
 from pressme import embedding as embedding_module
 from pressme.bank import jobs
 from pressme.bank.ingest.base import ImporterError, ParseOutcome
+from pressme.bank.ingest.feishu_doc import (
+    SUPPORTED_DOC_TYPES,
+    DocMeta,
+    FeishuClient,
+    FeishuConfigError,
+    to_outcome,
+)
 from pressme.bank.ingest.local_file import LocalFileImporter
 from pressme.bank.ingest.web_url import WebUrlImporter
 from pressme.bank.jobs import Job
-from pressme.bank.models import EMBEDDING_DIM, Question
+from pressme.bank.models import EMBEDDING_DIM, Question, SyncState
 from pressme.bank.retrieve import pgvector as vector_channel
 from pressme.bank.retrieve.hybrid import Candidate, rank
 from pressme.core.config import settings
@@ -152,6 +159,156 @@ def _import_one(path: Path) -> FileImport:
         failed=failed,
         topic=outcome.topic,
     )
+
+
+def _to_ms(stamp: datetime) -> int:
+    """UTC 时间 → 毫秒时间戳（入库时按 UTC naive 存）。"""
+    return int(stamp.replace(tzinfo=UTC).timestamp() * 1000)
+
+
+def _from_ms(milliseconds: int) -> datetime:
+    return datetime.fromtimestamp(milliseconds / 1000, tz=UTC).replace(tzinfo=None)
+
+
+def _feishu_client() -> FeishuClient:
+    if not settings.feishu_app_id or not settings.feishu_app_secret:
+        raise FeishuConfigError(
+            "缺少飞书应用凭证：请设置 PRESSME_FEISHU_APP_ID 与 PRESSME_FEISHU_APP_SECRET"
+        )
+    return FeishuClient(settings.feishu_app_id, settings.feishu_app_secret)
+
+
+def start_feishu_sync(folder_token: str) -> Job:
+    """建任务并投递后台执行（规格：飞书同步走 202 + job）。
+
+    凭证缺失、清单拉取失败在这里同步抛错（HTTP 400），不进后台——
+    否则前端拿到 202 却永远等不到结果，也没法区分「权限不足」与「暂无文档」。
+    """
+    client = _feishu_client()
+    docs = client.list_docs(folder_token)
+
+    job = jobs.create("import_feishu", len(docs))
+    jobs.submit(run_feishu_sync, job, folder_token, docs, client)
+    return job
+
+
+def run_feishu_sync(
+    job: Job, folder_token: str, docs: Sequence[DocMeta], client: FeishuClient
+) -> None:
+    """同步主循环：按 update_time 增量、逐篇落库、缺失归档。
+
+    单篇失败不阻塞整批（规格「条目级失败」的同一取向）；结束时统一归档
+    「本次快照里消失但库里有记录」的文档。
+    """
+    processed = 0
+    try:
+        known = _known_docs(folder_token)
+        for doc in docs:
+            processed += 1
+            if doc.type not in SUPPORTED_DOC_TYPES:
+                jobs.update(
+                    job,
+                    processed=processed,
+                    failed=(doc.name or doc.token, f"不支持的文档类型：{doc.type or '未知'}"),
+                )
+                continue
+
+            state = known.get(doc.token)
+            if (
+                state is not None
+                and state.missing_at is None
+                and _to_ms(state.last_update_time) >= doc.modified_time
+            ):
+                jobs.update(job, processed=processed)  # 未变化：不消耗 API 配额
+                continue
+
+            try:
+                content = client.markdown(doc.token)
+                outcome = to_outcome(content, doc_name=doc.name, doc_token=doc.token)
+                added, _skipped, failures = _persist(outcome, doc.source)
+            except ImporterError as exc:
+                jobs.update(job, processed=processed, failed=(doc.name or doc.token, str(exc)))
+                continue
+
+            _save_cursor(folder_token, doc)
+            _restore_archived(doc.source)
+            for item in failures:
+                jobs.update(job, failed=(f"{doc.name}:{item.where}", item.reason))
+            jobs.update(job, processed=processed)
+
+        archived = _archive_missing(folder_token, {doc.token for doc in docs})
+        if archived:
+            logger.info("飞书同步：有文档从快照消失，归档 %s 道题", archived)
+        jobs.finish(job)
+    except Exception as exc:  # noqa: BLE001 - 后台线程必须落成 failed，不能静默
+        logger.exception("飞书同步失败")
+        jobs.finish(job, error=str(exc))
+
+
+def _known_docs(folder_token: str) -> dict[str, SyncState]:
+    with session_scope() as session:
+        rows = session.query(SyncState).filter(SyncState.folder_token == folder_token).all()
+        return {row.doc_token: row for row in rows}
+
+
+def _save_cursor(folder_token: str, doc: DocMeta) -> None:
+    now = datetime.now()
+    with session_scope() as session:
+        state = (
+            session.query(SyncState)
+            .filter(SyncState.folder_token == folder_token, SyncState.doc_token == doc.token)
+            .first()
+        )
+        if state is None:
+            state = SyncState(
+                folder_token=folder_token,
+                doc_token=doc.token,
+                last_update_time=_from_ms(doc.modified_time),
+            )
+            session.add(state)
+        state.doc_title = doc.name
+        state.last_update_time = _from_ms(doc.modified_time)
+        state.last_synced_at = now
+        state.missing_at = None
+
+
+def _archive_missing(folder_token: str, seen: set[str]) -> int:
+    """快照中消失的文档：其 source 下题目置 excluded，记 missing_at（不删数据）。"""
+    archived = 0
+    now = datetime.now()
+    with session_scope() as session:
+        rows = (
+            session.query(SyncState)
+            .filter(SyncState.folder_token == folder_token, SyncState.missing_at.is_(None))
+            .all()
+        )
+        for state in rows:
+            if state.doc_token in seen:
+                continue
+            archived += (
+                session.query(Question)
+                .filter(
+                    Question.source == f"feishu:{state.doc_token}",
+                    Question.excluded.is_(False),
+                )
+                .update(
+                    {Question.excluded: True, Question.excluded_by_sync: True},
+                    synchronize_session=False,
+                )
+            )
+            state.missing_at = now
+    return archived
+
+
+def _restore_archived(source: str) -> None:
+    """文档回归：只撤销同步器自己打的标记，人工排除保持原样。"""
+    with session_scope() as session:
+        session.query(Question).filter(
+            Question.source == source, Question.excluded_by_sync.is_(True)
+        ).update(
+            {Question.excluded: False, Question.excluded_by_sync: False},
+            synchronize_session=False,
+        )
 
 
 def import_url(url: str, *, auto_embed: bool | None = None) -> ImportReport:
