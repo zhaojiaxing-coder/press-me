@@ -20,6 +20,7 @@
 | tags | 文本列表 | 可空；细分标签，如 `["索引","事务"]` |
 | content_hash | 文本 | 非空；`SHA-256(UTF-8(title + "\n" + body))`，用于增量导入去重。所有导入通道与 seed 脚本 MUST 使用同一拼接规范，否则跨通道去重失效。唯一约束为 `(content_hash, source)`——同一道题来自 md 与飞书时各存一条，检索按 `content_hash` 去重；若只对 `content_hash` 建唯一索引，「多源同题去重」这条检索需求将永不触发 |
 | excluded | 布尔 | 缺省 `false`；为 `true` 的题 MUST NOT 参与检索与选题（如 HR/行为面语料），标记可逆、不删数据 |
+| excluded_by_sync | 布尔 | 缺省 `false`；标记该题的 `excluded` 由同步器因「源文档从快照消失」写入。文档回归时只撤销此标记，人工排除 MUST NOT 被顺手改回 |
 | embedding | `vector(1024)` | 可空；pgvector 原生列，配 HNSW 索引（`vector_cosine_ops`）；维度契约见 embedding-provider 规格；由嵌入触发入口（HTTP）或导入后自动生成；为空的题仅参与 BM25 通道 |
 | embedded_at | 时间戳 | 可空；嵌入完成时间，用于断点续嵌与增量判定 |
 | created_at / updated_at | 时间戳 | 自动维护 |
@@ -63,7 +64,7 @@
 
 ### Requirement: 飞书文档同步
 
-飞书同步 SHALL 经 `POST /api/bank/import {channel: "feishu", target: <文件夹 token>}` 触发，增量拉取指定飞书文件夹下的在线文档并转为题目（请求/响应形状随实现定稿，见 `docs/todo.md`）。同步 MUST 以文档的 `update_time` 为增量游标：仅重新解析自上次同步后更新过的文档，未变化的文档 MUST NOT 重复消耗 API 配额。同步器 SHALL 记录每个文档的 token 与上次同步时间（UTC）到本地 `sync_state` 表。
+飞书同步 SHALL 经 `POST /api/bank/import {channel: "feishu", target: <文件夹 token>}` 触发，增量拉取指定飞书文件夹下的在线文档并转为题目：同步端点返回 `202 {job_id, total}`，进度经 `GET /api/bank/jobs/{job_id}` 轮询（`kind = import_feishu`）。同步 MUST 以文档的 `update_time` 为增量游标：仅重新解析自上次同步后更新过的文档，未变化的文档 MUST NOT 重复消耗 API 配额。同步器 SHALL 记录每个文档的 token 与上次同步时间（UTC）到本地 `sync_state` 表。
 
 **删除与题号重排**：同步 MUST NOT 直接删除题目。本次快照中某文档缺失时，MUST 将该 `source` 下全部题目置 `excluded = true`，并在 `sync_state` 记 `missing_at`；文档重新出现时 MUST 撤销该标记。题目身份判据是 `content_hash`（标题 + 正文），与文档内题号无关——题号重排既不产生新题，也不丢旧题；正文改动才会被当作新题，旧题由上述缺失规则归档。
 

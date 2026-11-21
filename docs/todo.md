@@ -8,7 +8,6 @@
 
 | 项 | 阻塞条件 / 判定标准 |
 |---|---|
-| 飞书文档同步通道 | 本地 md/xml 与 URL 两条通道已通；飞书仍是 501。`Importer` 协议与注册表已就位（`bank/ingest/base`），落库走 `service._persist`（三通道共用）。飞书走 202 + job（与嵌入共用 `GET /api/bank/jobs/{id}`），还需 `sync_state` 表记 `(doc_token, last_sync_at, missing_at)` 与「文档缺失→题目置 excluded」的归档规则 |
 | HNSW 召回验证（真实语料复测） | 合成**分簇**数据 1 万条上的对照已跑完（`make bench-recall`）：无过滤 ef_search=40 召回 100%、2.5ms（精确顺序扫描 13.4ms）；带 1% 选择性过滤时事后过滤召回 **0%**，`hnsw.iterative_scan=relaxed_order` 回到 100%（6.8ms），已写进 `retrieve/pgvector.py`。剩余：真实题目语料分布更「糊」，需入库 ≥ 2000 条真实题后复跑同一脚本，确认 ef_search=40 仍够；不足再抬 ef_search（代价是延迟线性增加） |
 | 画像选题信号接入 | 解析、持久化与人工校正已落地；技能精确匹配（topic/tags）与语义召回需 interview-engine 调用，属引擎落地时一并接的最后一环 |
 | 评分校准集（第 7 能力 `eval`） | 依赖真实 LLM 调用：20 条人工标注回答、`temperature=0`、同输入 3 次方差 ≤0.3、决策一致；同时给出「feedback 是否升级为独立调用」的判据（≥30% 轮次被判「无信息量」则升级） |

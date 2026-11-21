@@ -31,12 +31,12 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 | 会话启动 / 恢复 / 结束 / 列表 | `POST /api/sessions`、`GET /api/sessions/{id}`、`POST /api/sessions/{id}/finish`、`GET /api/sessions` | interview-engine | 契约已定义（该规格「HTTP 接口」节）；仅 `POST /sessions` 占位 501，其余未注册 |
 | 回答提交（SSE） | `POST /api/sessions/{id}/answer` | interview-engine | 契约已定义；端点占位 501 |
 | 报告 | `GET /api/sessions/{id}/report`、`GET /api/reports`、`POST /api/sessions/{id}/report/regen` | report | 契约已定义；仅 `GET /sessions/{id}/report` 占位 501，其余未注册 |
-| 题库导入 / 排除 / 统计 / 检索 | `POST /api/bank/import`、`PATCH /api/questions/{id}`、`GET /api/bank/stats`、`POST /api/bank/exclude`、`GET /api/questions`、`GET /api/search` | question-bank | 契约已定义（该规格「HTTP 接口」节）；file / url 通道与统计 / 排除 / 题目浏览 / 检索已实现，feishu 通道 501 |
+| 题库导入 / 排除 / 统计 / 检索 | `POST /api/bank/import`、`PATCH /api/questions/{id}`、`GET /api/bank/stats`、`POST /api/bank/exclude`、`GET /api/questions`、`GET /api/search` | question-bank | 契约已定义（该规格「HTTP 接口」节）；三通道导入与统计 / 排除 / 题目浏览 / 检索均已实现（feishu 返回 202 + 轮询） |
 | 画像导入 / 校正 | `POST /api/profiles`、`PATCH /api/profiles/{id}`、`GET /api/profiles/current` | resume-profile | 已注册：本地 PDF 解析、当前画像、原地 PATCH（`manually_edited`） |
 
 > 口径原则：HTTP 契约由各归属能力规格定义（CLI 只承担文件系统批量导入，与 file 通道语义等价），本规格只依赖响应形态，不复述业务规则；新增端点时改归属规格，不改本表以外的内容。
 >
-> 降级现状：未注册端点返回 JSON 404（已实现，smoke 有回归用例）；501 仅来自 3 个占位端点（会话创建 / 回答提交 / 报告）与未实现的导入通道（feishu）。前端对 501 之外的「能力不可用」响应同样按「错误边界与安全」行内降级，不伪造数据。
+> 降级现状：未注册端点返回 JSON 404（已实现，smoke 有回归用例）；501 仅来自 3 个占位端点（会话创建 / 回答提交 / 报告）；导入三通道均已实现。前端对 501 之外的「能力不可用」响应同样按「错误边界与安全」行内降级，不伪造数据。
 
 ## Requirements
 

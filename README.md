@@ -26,7 +26,7 @@
 
 | 模块 | 能力 | 状态 |
 |---|---|---|
-| 题库管理 | 三通道导入 → 统一 schema → BM25 + pgvector 混合检索（RRF 融合） | 本地 md/xml 与 URL 导入、BM25 + 向量融合、RRF 去重、排除标记、嵌入入口（202 + 轮询）已实现；飞书导入待实现 |
+| 题库管理 | 三通道导入 → 统一 schema → BM25 + pgvector 混合检索（RRF 融合） | 三通道导入（本地 md/xml / URL / 飞书文件夹，飞书按 `update_time` 增量）、BM25 + 向量融合、RRF 去重、排除标记、嵌入入口（202 + 轮询）均已实现 |
 | 简历画像 | PDF 本地解析 → 技能 + 项目结构，支持人工校正；无画像时降级为通用题库模式 | 已实现：本地 PDF 文本提取（不调远端）、`/api/profiles` 导入 / 查询 / PATCH 原地校正、画像页 JSON 校验与 `manually_edited`；选题信号待引擎消费 |
 | 面试引擎 | 显式状态机（可中断恢复）+ 结构化 rubric 评估 + 可插拔出题/追问策略 | 规格完成；协议骨架就位 |
 | 面试报告 | 维度均分、专题强弱项、逐轮摘要、改进建议，Markdown 持久化 | 规格完成，待实现 |
@@ -45,7 +45,7 @@ make web       # 构建前端工作台（需 Node 22+；跳过则首页显示构
 make serve     # http://localhost:8000
 ```
 
-> 当前可体验：示例题灌入、`/api/health`、题库导入 / 统计 / 排除 / 检索、画像 PDF 导入与 JSON 校正、前端工作台外壳（五个视图可切换）。面试与报告接口尚未实现：3 个占位端点（会话创建 / 回答提交 / 报告）与飞书导入通道返回 501，未注册端点返回 JSON 404，页面一律行内提示，不伪造数据。
+> 当前可体验：示例题灌入、`/api/health`、题库导入 / 统计 / 排除 / 检索、画像 PDF 导入与 JSON 校正、前端工作台外壳（五个视图可切换）。面试与报告接口尚未实现：3 个占位端点（会话创建 / 回答提交 / 报告）返回 501，未注册端点返回 JSON 404，页面一律行内提示，不伪造数据。
 
 配置模型供应商（可选，示例题模式可用 mock 跑通全流程）：
 
@@ -86,7 +86,7 @@ pressme import ~/agent-interview/JVM必会.md   # 也可以只导一个文件
 
 ## 当前状态
 
-规格阶段：7 个能力规格已写完。question-bank 主体与存储底座已落地：PostgreSQL 16 + pgvector 单栈、本地 md/xml 导入、BM25 + 向量 RRF 融合、排除标记、嵌入抽象与异步嵌入入口（`pressme import` / `/api/search` / `/api/bank/embed` / `/api/meta`）。画像解析与人工校正已落地；后续按「题库剩余（飞书通道）→ LLM 抽象 → 面试引擎 → 画像选题信号 → 报告」推进；差距清单见 [docs/architecture.md §6](docs/architecture.md)。欢迎通过 Issue 交流。
+规格阶段：7 个能力规格已写完。question-bank 主体与存储底座已落地：PostgreSQL 16 + pgvector 单栈、本地 md/xml 导入、BM25 + 向量 RRF 融合、排除标记、嵌入抽象与异步嵌入入口（`pressme import` / `/api/search` / `/api/bank/embed` / `/api/meta`）。画像解析与人工校正已落地；后续按「LLM 抽象 → 面试引擎 → 画像选题信号 → 报告」推进；差距清单见 [docs/architecture.md §6](docs/architecture.md)。欢迎通过 Issue 交流。
 
 ## License
 
