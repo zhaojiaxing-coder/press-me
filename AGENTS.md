@@ -67,7 +67,7 @@ Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL 16 / pgvector（HNSW
 
 ## 测试纪律
 
-- 快：全离线（mock provider + 本地 PG 测试库 `pressme_test`，`temp_db` 每用例 TRUNCATE），禁外网 / 密钥 / `time.sleep` / 真实子进程；单用例 <1s、全套件 <30s（2026-11-21 实测：pytest 84 用例 1.25s，vitest 16 用例 0.15s）。超时先怀疑挂起，不是机器慢。
+- 快：全离线（mock provider + 本地 PG 测试库 `pressme_test`，`temp_db` 每用例 TRUNCATE），禁外网 / 密钥 / `time.sleep` / 真实子进程；单用例 <1s、全套件 <30s（2026-11-21 实测：pytest 100 用例 1.5s，vitest 28 用例 0.8s）。超时先怀疑挂起，不是机器慢。
 - 精简：一用例一契约；同契约不铺重复用例（参数化优先于复制）；断言打公开接口（HTTP / 服务函数 / 纯函数），不测私有细节；建库 / 客户端样板进 conftest fixture。删冗余用例与加用例同等正当，用例数不是业绩。
 - 守卫：兜底规则各一条用例（见 ✅ Always）；`tests/test_structure.py` 守护依赖方向，改结构后重跑变异验证（种违规 import → 必须翻红）。
 
