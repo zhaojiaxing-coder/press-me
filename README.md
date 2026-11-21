@@ -31,7 +31,7 @@
 | 面试引擎 | 显式状态机（可中断恢复）+ 结构化 rubric 评估 + 可插拔出题/追问策略 | 规格完成；协议骨架就位 |
 | 面试报告 | 维度均分、专题强弱项、逐轮摘要、改进建议，Markdown 持久化 | 规格完成，待实现 |
 | 面试工作台 | Vue 3 + TS 单页：会话流式对话、报告雷达与逐轮回看、题库与画像管理 | 外壳与五视图已实现；题库与画像接口已联通，面试 / 报告待落地 |
-| LLM 抽象 | Provider 协议 + DashScope/Ollama 双实现 + 录放 mock，测试全离线 | 协议与错误层级已实现；供应商与录放 mock 待落地（`tests/conftest.py` 现有按次出队的 FakeLLM 不是录放 mock） |
+| LLM 抽象 | Provider 协议 + DashScope/Ollama 双实现 + 录放 mock，测试全离线 | 协议、错误层级、三实现与 `chat_with_retry` 均已落地；`engine/` `report/` 直接 import 供应商会被结构测试拦下 |
 | 嵌入抽象 | EmbeddingProvider 协议 + DashScope/Ollama 双实现 + 确定性 mock，维度一致性校验 | 已实现：DashScope `text-embedding-v3` / Ollama 本地 / mock 离线，导入后自动嵌入可配置，维度不符报错不截断 |
 
 ## 快速开始
@@ -86,7 +86,7 @@ pressme import ~/agent-interview/JVM必会.md   # 也可以只导一个文件
 
 ## 当前状态
 
-规格阶段：7 个能力规格已写完。question-bank 主体与存储底座已落地：PostgreSQL 16 + pgvector 单栈、本地 md/xml 导入、BM25 + 向量 RRF 融合、排除标记、嵌入抽象与异步嵌入入口（`pressme import` / `/api/search` / `/api/bank/embed` / `/api/meta`）。画像解析与人工校正已落地；后续按「LLM 抽象 → 面试引擎 → 画像选题信号 → 报告」推进；差距清单见 [docs/architecture.md §6](docs/architecture.md)。欢迎通过 Issue 交流。
+规格阶段：7 个能力规格已写完。question-bank 主体与存储底座已落地：PostgreSQL 16 + pgvector 单栈、本地 md/xml 导入、BM25 + 向量 RRF 融合、排除标记、嵌入抽象与异步嵌入入口（`pressme import` / `/api/search` / `/api/bank/embed` / `/api/meta`）。画像解析与人工校正已落地；后续按「面试引擎 → 画像选题信号 → 报告」推进；差距清单见 [docs/architecture.md §6](docs/architecture.md)。欢迎通过 Issue 交流。
 
 ## License
 

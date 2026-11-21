@@ -89,7 +89,7 @@ POST /sessions/{id}/answer
 
 ## 4. 扩展点与新增路径
 
-按 `openspec/project.md` 扩展点表的落地结构。**域优先结构已落地（2026-11-21）**：协议与注册表就位（`llm/base`、`bank/ingest/base`、`engine/strategies/base`、`engine/types/base`、`report/renderers/base`）；未落地能力的文件（`engine/session.py`、`grader.py`、`llm/` 供应商实现等）随实现生长，不预建空壳；存储为 PostgreSQL 16 + pgvector 单栈，现状见 §6。
+按 `openspec/project.md` 扩展点表的落地结构。**域优先结构已落地（2026-11-21）**：协议与注册表就位（`llm/base`、`bank/ingest/base`、`engine/strategies/base`、`engine/types/base`、`report/renderers/base`）；未落地能力的文件（`engine/session.py`、`grader.py`、`report` 各渲染器）随实现生长，不预建空壳；存储为 PostgreSQL 16 + pgvector 单栈，现状见 §6。
 
 ```
 src/pressme/
@@ -201,5 +201,6 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 - ~~画像只能读不能改~~ 已收口：`profile/` 本地解析 PDF、`/api/profiles` 提供导入 / current / PATCH，画像页可 JSON 原地校正并定位字段错误；简历原文与来源路径只留库、不进响应。选题信号属引擎消费侧，见 todo。
 - ~~查询词每次现场嵌入都重复计费~~ 已收口：`embedding/query_cache.py` 按 provider / 模型 / 维度 / 原查询词做有界 TTL+LRU 缓存，失败不缓存，模型切换由 key 隔离；`reset_providers()` 同时清空。
 - ~~导入只支持本地 md/xml，URL 通道为 501~~ 已收口（飞书仍为 501）：`bank/ingest/web_url.py` 先判 `robots.txt`（Disallow 命中不抓正文）、15s 超时按失败报原因、同域内容请求 ≥2s 礼貌延迟；正文按 h1-h6 层级转 markdown 后交给 `parse_markdown`，与本地 md 通道共用同一份切题实现，`source = url:<域名>`。落库口径抽为 `service._persist`，三通道共用。
+- ~~LLM 只有协议与注册表，没有可用实现~~ 已收口：`llm/` 补齐 DashScope（OpenAI 兼容模式）、Ollama、录放 mock 三实现，`get_provider()` 按 `PRESSME_LLM_PROVIDER` 取并缓存实例；错误统一成 `LLMError` 层级并带 `retryable`，`chat_with_retry` 是唯一重试入口（只重试 `retryable=True`，至多 2 次）。认证头随请求走而非随 client，client 可注入后 key 变更仍立即生效。录放 mock 以「消息 + json_mode 的 hash」为键，录制模式把真实响应落盘后即可离线回放。供应商隔离有结构守护：`engine/` 与 `report/` import 具体实现即翻红。
 - ~~飞书通道 501~~ 已收口：`bank/ingest/feishu_doc.py` 用 `drive/v1/files` 列文件夹（自动翻页）+ `docx/v1/documents/{id}/blocks` 取块，**不用 `raw_content`**——后者把标题压成纯文本，标题层级丢失后切不出题；块按 `children` 顺序重建成 markdown，切题口径与另两条通道一致。同步走 `202 + job`（`kind=import_feishu`），`sync_state` 按 `(folder_token, doc_token)` 记 `update_time` 游标（飞书字段为 `modified_time`，毫秒），未变化的文档不消耗 API；快照中消失的文档把其 `source` 下题目置 `excluded` 并记 `missing_at`，回归时只撤销 `excluded_by_sync` 标记，人工排除不受影响。真实飞书文档需凭证实测，已用 `httpx.MockTransport` 覆盖四条 scenario。
 - ~~Docker 链未实测~~ 已实测（2026-11-20，本机 Docker Desktop）：`docker build` → 独立 bridge 网络内起 PG + API → `/api/health` 200、`/api/bank/stats` total=20（启动 seed 生效）、`/api/meta` 可读、`/` 返回 index.html 且 `/assets/*.js` 200（114 KB）、深链 `/bank` 200、未注册 `/api/nope` 为 JSON 404；嵌入链路 202 → 轮询 `done`（mock provider，20/20）；无 Key 时全量重嵌落 `state=failed` 且逐条给出原因，已有向量未被破坏。构建期 `pip install` 走 `PIP_INDEX_URL` / `PIP_TIMEOUT` 构建参数（直连 PyPI 在本机会 read timeout）。
