@@ -1,51 +1,18 @@
-"""查询嵌入缓存：TTL、容量、隔离与「失败不缓存」。"""
+"""检索侧的查询嵌入复用：同串命中缓存、按 provider/模型/维度隔离、失败不缓存。"""
 
 from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
 
-from pressme import bank, embedding
-from pressme.db import session_scope
+from pressme import embedding
+from pressme.bank import service as bank
+from pressme.bank.models import EMBEDDING_DIM, Question
+from pressme.core.db import session_scope
 from pressme.embedding.base import EmbeddingError
-from pressme.embedding.query_cache import QueryEmbeddingCache
-from pressme.models import EMBEDDING_DIM, Question
 
-JVM = Path(__file__).parent / "fixtures" / "jvm.md"
+JVM = Path(__file__).parents[1] / "fixtures" / "jvm.md"
 UNIT = [1.0] + [0.0] * (EMBEDDING_DIM - 1)
-
-
-def test_cache_hit_expires_and_is_bounded_by_lru() -> None:
-    now = [100.0]
-    cache = QueryEmbeddingCache(ttl_seconds=10, max_entries=2, clock=lambda: now[0])
-
-    cache.put(("p", "m", 3, "a"), [1.0, 2.0])
-    cached = cache.get(("p", "m", 3, "a"))
-    assert cached == [1.0, 2.0]
-    assert cached is not None
-    cached.append(9.0)  # 调用方修改不能污染缓存
-    assert cache.get(("p", "m", 3, "a")) == [1.0, 2.0]
-
-    now[0] = 110.0
-    assert cache.get(("p", "m", 3, "a")) is None  # 到期即失效
-
-    now[0] = 111.0
-    cache.put(("p", "m", 3, "a"), [1.0])
-    cache.put(("p", "m", 3, "b"), [2.0])
-    cache.get(("p", "m", 3, "a"))  # a 变为最近使用
-    cache.put(("p", "m", 3, "c"), [3.0])
-
-    assert cache.get(("p", "m", 3, "b")) is None  # 最久未用被淘汰
-    assert cache.get(("p", "m", 3, "a")) == [1.0]
-    assert len(cache) == 2
-
-
-def test_cache_can_be_disabled() -> None:
-    cache = QueryEmbeddingCache(ttl_seconds=0, max_entries=10)
-
-    cache.put(("p", "m", 3, "a"), [1.0])
-
-    assert cache.get(("p", "m", 3, "a")) is None
 
 
 class _CountingProvider:
