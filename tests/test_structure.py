@@ -25,6 +25,10 @@ WHITELIST = {
     ("report/renderers/base.py", "pressme.engine.models"),  # ReportRenderer.render 接收 Session
 }
 
+# 规格 llm-provider「消费方只面向协议编程」：引擎与报告只能经 LLMProvider 调用模型。
+# 直接 import 供应商实现会让「换一家 = 一个文件 + 一行注册」失效，故单独设卡。
+VENDOR_MODULES = frozenset({"pressme.llm.dashscope", "pressme.llm.ollama"})
+
 
 def _pressme_imports(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -63,3 +67,15 @@ def test_dependency_direction() -> None:
                 if module not in public and (rel, module) not in WHITELIST:
                     violations.append(f"{rel}: 跨域掏内脏 {module}（只许 {target}.service）")
     assert not violations, "依赖方向违规：\n" + "\n".join(violations)
+
+
+def test_engine_and_report_do_not_import_vendor_sdk() -> None:
+    violations: list[str] = []
+    for path in sorted(SRC.rglob("*.py")):
+        rel = path.relative_to(SRC).as_posix()
+        if not rel.startswith(("engine/", "report/")):
+            continue
+        for module in _pressme_imports(path):
+            if module in VENDOR_MODULES:
+                violations.append(f"{rel}: 直接 import 供应商实现 {module}")
+    assert not violations, "\n".join(violations)

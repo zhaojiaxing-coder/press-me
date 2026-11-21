@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     dashscope_model: str = "qwen-plus"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:7b"
+    # 录放 mock 的回放/录制文件（PRESSME_LLM_PROVIDER=mock 时生效）
+    llm_recordings: Path | None = None
 
     # 嵌入（provider 实现见 openspec/specs/embedding-provider）
     embedding_provider: str = "dashscope"

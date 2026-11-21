@@ -31,7 +31,12 @@ TEST_DB_URL = os.environ.get(
 
 
 class FakeLLM:
-    """最小 mock：按调用次数返回预置响应，未耗尽时返回固定 JSON。"""
+    """按调用**次数**出队的测试替身。
+
+    与 `llm.mock.MockProvider` 分工不同：MockProvider 按「消息 hash」录放，
+    同一输入只能有一种响应；引擎测试需要「第 1 轮追问、第 2 轮换题」这类
+    同输入多响应序列，用出队更直接。两者不要互相替代。
+    """
 
     name = "fake"
 
@@ -82,6 +87,29 @@ def hermetic_embedding(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         yield
     finally:
         embedding.reset_providers()
+
+
+@pytest.fixture(autouse=True)
+def hermetic_llm(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """默认锁死 LLM：清空 Key，让任何真实调用在发请求前就报认证错。
+
+    与 hermetic_embedding 同思路——默认不给 Key，使「忘记注入 mock」立刻暴露，
+    而不是由默认 mock 静默兜住。需要模型的用例自己 monkeypatch 成 mock。
+
+    注意：本机与 CI 的 .env 都没有 Key，所以「清空」这一步在现有环境下无法被
+    证伪（去掉它测试照样绿）。它的价值是防止开发者本地 .env 里的真 Key 泄漏
+    进测试、把一次误调用变成真实计费。这一条属「未坐实」，不声称已验证。
+    """
+    from pressme import llm
+    from pressme.core.config import settings
+
+    monkeypatch.setattr(settings, "llm_provider", "dashscope")
+    monkeypatch.setattr(settings, "dashscope_api_key", "")
+    llm.reset_providers()
+    try:
+        yield
+    finally:
+        llm.reset_providers()
 
 
 def _ensure_database(url_str: str) -> None:
