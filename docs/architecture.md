@@ -132,9 +132,11 @@ src/pressme/
 │   ├── models.py          #   InterviewScore
 │   └── renderers/         #   扩展点 #8：base / markdown
 ├── profile/               # 能力：resume-profile
-│   ├── parser.py          #   pypdf 本地取文 + 技能/项目/教育启发式解析（不发远端）
+│   ├── router.py          #   /api/profiles：导入 / current / {id} / PATCH
+│   ├── schemas.py         #   Education / Project / ProfileView / ProfilePatch
 │   ├── service.py         #   新增画像 / current / PATCH 原地校正
-│   └── models.py          #   Education / Project（解析与 HTTP 共用）
+│   ├── models.py          #   Profile（raw_text/source_path 只留库，不进响应）
+│   └── parser.py          #   pypdf 本地取文 + 技能/项目/教育启发式解析（不发远端）
 ├── api/                   # 组合根：只装配，无业务
 │   ├── main.py            #   create_app：挂各域 router + lifespan
 │   ├── meta.py            #   /api/health、/api/meta（跨域运行期口径）

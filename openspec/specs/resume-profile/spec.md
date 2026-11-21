@@ -18,6 +18,7 @@ Profile 记录 MUST 包含：
 | projects | JSON 列表 | 每项含 `name` / `description` / `tech_stack` / `highlights` |
 | education | JSON | 学校、专业、学历、毕业时间 |
 | source_path | 文本 | 简历文件来源路径（仅本地记录，不进仓库） |
+| manually_edited | 布尔 | 人工校正后置 true，默认 false |
 | created_at | 时间戳 | 自动维护 |
 
 ## Requirements
