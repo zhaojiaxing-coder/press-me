@@ -1,93 +1,123 @@
-# press-me
-
-**AI 模拟面试官** —— 灌入你的简历与技术题库，AI 面试官据此出题、评估回答、决定追问或换题，面试结束输出维度评分与弱项报告。
+# Kemu4 Exam
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.12">
-  <img src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
-  <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
-  <img src="https://img.shields.io/badge/pgvector-vector%20search-00b8a9?style=flat-square" alt="pgvector">
-  <img src="https://img.shields.io/badge/Vue%203-42b883?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue 3">
-  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript">
-  <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT">
+  <b>答错一题，当场把对应考点讲清楚。</b><br/>
+  <sub>科目四（C1）本地模拟考试 · 固定 50 题组卷 → 单题作答 → 错题即学</sub>
 </p>
 
-> 存储要求：**PostgreSQL 16 + pgvector**（SQLite 已移除）。本地起库 `make pg-up`（docker 直接拉起 `pgvector/pgvector:pg16`，不依赖 compose 插件），连接串见 `.env.example` 的 `PRESSME_DB_URL`。
+<p align="center">
+  <a href="https://gitee.com/have-a-cup-of-java11/kemu4-exam"><img src="https://gitee.com/have-a-cup-of-java11/kemu4-exam/badge/star.svg?theme=dark" alt="Gitee Star"></a>
+  <a href="https://gitee.com/have-a-cup-of-java11/kemu4-exam"><img src="https://gitee.com/have-a-cup-of-java11/kemu4-exam/badge/fork.svg?theme=dark" alt="Gitee Fork"></a>
+  <br/>
+  <img src="https://img.shields.io/badge/HTML5--blueviolet?style=flat-square&logo=html5&logoColor=white" alt="HTML5">
+  <img src="https://img.shields.io/badge/CSS3--1572B6?style=flat-square&logo=css3&logoColor=white" alt="CSS3">
+  <img src="https://img.shields.io/badge/JavaScript--F7DF1E?style=flat-square&logo=javascript&logoColor=white" alt="JavaScript">
+  <img src="https://img.shields.io/badge/localStorage--4B5563?style=flat-square" alt="localStorage">
+  <img src="https://img.shields.io/badge/No%20Build--2F855A?style=flat-square" alt="No%20Build">
+</p>
 
-## 为什么做这个项目
+<p align="center">
+  <sub><code>1358 题题库</code> · <code>7 类考点</code> · <code>50 题/组</code> · <code>0 依赖</code></sub>
+</p>
 
-市面上的 mock interview 工具大多是通用聊天式：不接你的个人语料、不追问答细节、不给可度量的反馈。press-me 的三个立身点：
+---
 
-- **语料驱动** —— 问题与追问锚定在你自己的题库与简历项目上，而不是通用八股随机抽题；
-- **追问机制** —— 面试体验的核心是被追问：回答模糊则追问细节，答错则纠正引导，答透则加深一层，由结构化评估驱动决策；
-- **可度量** —— 每场面试产出四维度评分（准确性 / 深度 / 表达 / 真实性）与弱项清单，可跨会话对比。
+## 流程
 
-## 功能总览
-
-| 模块 | 能力 | 状态 |
-|---|---|---|
-| 题库管理 | 三通道导入 → 统一 schema → BM25 + pgvector 混合检索（RRF 融合） | 三通道导入（本地 md/xml / URL / 飞书文件夹，飞书按 `update_time` 增量）、BM25 + 向量融合、RRF 去重、排除标记、嵌入入口（202 + 轮询）均已实现 |
-| 简历画像 | PDF 本地解析 → 技能 + 项目结构，支持人工校正；无画像时降级为通用题库模式 | 已实现：本地 PDF 文本提取（不调远端）、`/api/profiles` 导入 / 查询 / PATCH 原地校正、画像页 JSON 校验与 `manually_edited`；选题信号待引擎消费 |
-| 面试引擎 | 显式状态机（可中断恢复）+ 结构化 rubric 评估 + 可插拔出题/追问策略 | 规格完成；协议骨架就位 |
-| 面试报告 | 维度均分、专题强弱项、逐轮摘要、改进建议，Markdown 持久化 | 规格完成，待实现 |
-| 面试工作台 | Vue 3 + TS 单页：会话流式对话、报告雷达与逐轮回看、题库与画像管理 | 外壳与五视图已实现；题库与画像接口已联通，面试 / 报告待落地 |
-| LLM 抽象 | Provider 协议 + DashScope/Ollama 双实现 + 录放 mock，测试全离线 | 协议、错误层级、三实现与 `chat_with_retry` 均已落地；`engine/` `report/` 直接 import 供应商会被结构测试拦下 |
-| 嵌入抽象 | EmbeddingProvider 协议 + DashScope/Ollama 双实现 + 确定性 mock，维度一致性校验 | 已实现：DashScope `text-embedding-v3` / Ollama 本地 / mock 离线，导入后自动嵌入可配置，维度不符报错不截断 |
-
-## 快速开始
-
-```bash
-git clone https://gitee.com/have-a-cup-of-java11/press-me.git
-cd press-me
-make pg-up     # 起 PostgreSQL 16 + pgvector（docker）
-make setup     # 建环境 + 灌 20 条示例题（无需 API Key，也不需要 Node）
-make web       # 构建前端工作台（需 Node 22+；跳过则首页显示构建提示页，不是 404）
-make serve     # http://localhost:8000
+```mermaid
+flowchart LR
+  A["开始模考"] --> B["组卷<br/>20 判断 · 20 单选 · 10 多选"]
+  B --> C["单题作答"]
+  C --> D["点选即判（多选点「下一题」截止）"]
+  D -->|答对| E["自动下一题"]
+  D -->|答错| F["原地展开该题专属考点 + 解题思路"]
+  F --> E
+  E -->|50 题完成| G["交卷评分<br/>满分 100 · 90 分合格"]
+  G --> H["成绩报告 + 错题入本"]
 ```
 
-> 当前可体验：示例题灌入、`/api/health`、题库导入 / 统计 / 排除 / 检索、画像 PDF 导入与 JSON 校正、前端工作台外壳（五个视图可切换）。面试与报告接口尚未实现：3 个占位端点（会话创建 / 回答提交 / 报告）返回 501，未注册端点返回 JSON 404，页面一律行内提示，不伪造数据。
+---
 
-配置模型供应商（可选，示例题模式可用 mock 跑通全流程）：
+## 功能
+
+- **模拟考试**：固定 1 组 50 题，单题显示，支持答题卡跳转、倒计时、交卷评分和成绩报告。
+- **答错即学**：判断/单选点选后立即判分并锁定，多选点「下一题」时统一判分；答错时原地显示对应考点，答对时自动进入下一题。
+- **考点学习**：按 7 个考点章节查看知识点和代表题，用于集中补薄弱项。
+- **专项练习**：只按题型练习——判断题、单选题、多选题。
+- **错题本**：练习或考试答错的题自动收入，可集中复习、练习全部错题或清空。
+- **学习统计**：本机记录累计答题、正确率、分类正确率与模考历史。
+- **护眼深色界面**：低刺激深灰蓝背景、清晰正文与语义色反馈，支持桌面和移动端。
+
+## 考试规则
+
+| 项目 | 规则 |
+| --- | --- |
+| 每组题量 | 50 题 |
+| 题型构成 | 判断题 20 道、单选题 20 道、多选题 10 道 |
+| 建议用时 | 30 分钟 |
+| 评分方式 | 每题 2 分，满分 100 分，90 分合格 |
+| 作答方式 | 单题显示；判断/单选点选即判，多选点「下一题」时截止判分 |
+| 答对处理 | 自动进入下一题 |
+| 答错处理 | 停在原题，展开对应考点学习 |
+| 交卷处理 | 未作答题按答错计算 |
+| 多选判定 | 选项需完全匹配，顺序无关；漏选、错选均判错 |
+
+实际考试规则、预约要求和合格标准可能调整，请以当地交管部门公告或预约页面为准。
+
+## 运行
+
+无需安装依赖，也无需构建。
+
+推荐用本地 HTTP 服务运行：
 
 ```bash
-cp .env.example .env
-# 编辑 .env：PRESSME_LLM_PROVIDER=dashscope + PRESSME_DASHSCOPE_API_KEY=...
+cd kemu4-exam
+python3 -m http.server 8000
 ```
 
-改前端时用开发服务器（`:5173`，`/api` 代理到 `:8000`，无需重启后端）：
+然后打开：
 
-```bash
-make web-dev
+```text
+http://127.0.0.1:8000/
 ```
 
-导入你自己的语料（**当前可用**；真实语料只落本地库，不进仓库）：
+也可以直接用浏览器打开 `index.html`，但本地服务器方式对 localStorage 和题目视频更稳定。
 
-```bash
-pressme import ~/agent-interview/            # 目录递归，md/xml 一起导入
-pressme import ~/agent-interview/JVM必会.md   # 也可以只导一个文件
+停止服务：按 `Ctrl+C`。
+
+## 项目结构
+
+```text
+kemu4-exam/
+├── index.html          # 页面入口
+├── css/
+│   └── style.css       # 护眼深色主题与响应式布局
+├── js/
+│   ├── questions.js    # 题库 QUESTIONS 与考点 KNOWLEDGE
+│   ├── knowledge-map.js # 1358 题逐题考点索引与解题步骤
+│   ├── exam.js         # 组卷、判分等纯函数
+│   └── app.js          # 路由、状态、答题流程与页面渲染
+├── KNOWLEDGE_REVIEW.md # 逐题考点复核报告
+└── assets/
+    ├── images/         # 题目配图
+    └── videos/         # 题目视频
 ```
 
-其余操作都在工作台里做（`make serve` 后打开首页）：题库统计与排除、检索、画像导入、面试与报告。CLI 只负责文件系统批量，不作为第二套界面。
+当前题库共 1358 题：判断题 753 道、单选题 436 道、多选题 169 道；考点数据包含 7 个章节，另为每一道题建立了逐题考点与解题步骤，答错时直接展示该题专属讲解。
 
-## 文档
+## 数据与隐私
 
-| 文档 | 内容 |
-|---|---|
-| [openspec/project.md](openspec/project.md) | 项目定位、技术约束、**扩展点设计**、术语表 |
-| [docs/architecture.md](docs/architecture.md) | 分层架构、数据流、设计决策、测试策略、**骨架与目标的差距清单（§6）** |
-| [openspec/specs/](openspec/specs/) | 7 个能力规格（现行行为契约，SHALL/WHEN-THEN），含前端 [web-ui](openspec/specs/web-ui/spec.md) |
-| [AGENTS.md](AGENTS.md) | 协作规约与硬约束 |
+- 题库、考点、图片和视频全部随仓库本地提供，运行时不需要后端服务。
+- 学习记录保存在浏览器 `localStorage`，键名为 `km4_state_v1`。
+- 不会上传答题记录，也不需要登录。
+- 题库仅供本地学习练习使用，题目内容与考试要求请以官方资料为准。
 
-## 设计原则
+## 修改指引
 
-1. **核心稳定，边缘可插拔** —— LLM 供应商、语料来源、面试策略、面试类型、报告格式均为「新文件 + 注册」式扩展，核心引擎零修改（见 project.md 扩展点表）。
-2. **语料与代码分离** —— 仓库只含代码与自写示例题；真实语料（简历、第三方题库原文）是版权与隐私红线，一律本地存放。
-3. **测试离线可复现** —— LLM 调用经协议抽象 + 录放 mock，`pytest` 不需要任何密钥。
+- 增加或修改题目与章节考点：编辑 `js/questions.js`。
+- 修改某题的专属讲解或解题步骤：编辑 `js/knowledge-map.js` 对应题号，并同步 `KNOWLEDGE_REVIEW.md`。
+- 调整组卷规则和评分规则：编辑 `js/exam.js` 中的 `PAPER_RULE`。
+- 调整答题流程、导航或统计逻辑：编辑 `js/app.js`。
+- 调整视觉样式：编辑 `css/style.css`。
 
-## 当前状态
-
-规格阶段：7 个能力规格已写完。question-bank 主体与存储底座已落地：PostgreSQL 16 + pgvector 单栈、本地 md/xml 导入、BM25 + 向量 RRF 融合、排除标记、嵌入抽象与异步嵌入入口（`pressme import` / `/api/search` / `/api/bank/embed` / `/api/meta`）。画像解析与人工校正已落地；后续按「面试引擎 → 画像选题信号 → 报告」推进；差距清单见 [docs/architecture.md §6](docs/architecture.md)。欢迎通过 Issue 交流。
-
-## License
-
-[MIT](LICENSE)
+仓库地址：<https://gitee.com/have-a-cup-of-java11/kemu4-exam>
