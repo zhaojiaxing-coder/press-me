@@ -42,11 +42,10 @@ cd frontend && npm test                   # vitest（SSE、输入判定、画像
 
 Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL 16 / pgvector（HNSW）· DashScope Qwen + text-embedding-v3（可切 Ollama）· pytest + 录放 mock · Vue 3 + Vite + TypeScript 单页（Pinia / Router / ECharts，不引组件库）
 
-所有回复使用中文。
-
 ## 行为契约
 
-现行规格：`openspec/specs/`（7 能力，SHALL/WHEN-THEN 写法）。动手前读对应能力规格与 `docs/architecture.md` 的扩展点表。规格阶段已完成，实现顺序：question-bank（存储与嵌入已落地：PostgreSQL 16 + pgvector 单栈、EmbeddingProvider 三实现、异步嵌入入口；三通道已齐：URL 走 robots + 超时 + 同域延迟，飞书走 `update_time` 增量 + 缺失归档）→ llm-provider（协议 + DashScope/Ollama/录放 mock 已落地）→ interview-engine → resume-profile（PDF 解析与人工校正已落地，剩选题信号接入）→ report → web-ui。骨架与目标形态的差距清单见 `docs/architecture.md` §6。
+现行规格是 `openspec/specs/`（7 能力，SHALL/WHEN-THEN 写法）。动手前读对应能力规格与
+`docs/architecture.md` 的扩展点表；实现顺序与骨架 vs 目标形态的差距清单见 `docs/architecture.md` §6。
 
 ## 代码放置（架构速查）
 
@@ -67,7 +66,7 @@ Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL 16 / pgvector（HNSW
 
 ## 测试纪律
 
-- 快：全离线（mock provider + 本地 PG 测试库 `pressme_test`，`temp_db` 每用例 TRUNCATE），禁外网 / 密钥 / `time.sleep` / 真实子进程；单用例 <1s、全套件 <30s（2026-11-21 实测：pytest 100 用例 1.5s，vitest 28 用例 0.8s）。超时先怀疑挂起，不是机器慢。
+- 快：全离线（mock provider + 本地 PG 测试库 `pressme_test`，`temp_db` 每用例 TRUNCATE），禁外网 / 密钥 / `time.sleep` / 真实子进程；单用例 <1s、全套件 <30s。超时先怀疑挂起，不是机器慢。
 - 精简：一用例一契约；同契约不铺重复用例（参数化优先于复制）；断言打公开接口（HTTP / 服务函数 / 纯函数），不测私有细节；建库 / 客户端样板进 conftest fixture。删冗余用例与加用例同等正当，用例数不是业绩。
 - 守卫：兜底规则各一条用例（见 ✅ Always）；`tests/test_structure.py` 守护依赖方向，改结构后重跑变异验证（种违规 import → 必须翻红）。
 
@@ -75,7 +74,7 @@ Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL 16 / pgvector（HNSW
 
 - 新功能先在 `openspec/changes/` 建变更（proposal → specs → tasks），规格 review 通过再写码
 - 新增能力走扩展点：新文件 + 注册表登记。`session.py` / `grader.py` 出现具体业务细节（选题规则、维度名、供应商 import）即架构退化
-- 兜底规则各配至少一个单测：追问上限（跟随 `PRESSME_MAX_FOLLOWUP_DEPTH`，默认 3）、主问题上限（`PRESSME_MAX_QUESTIONS`，追问不计入）、`evaluation_failed` 不中断且不计均分、会话内不重题、题库耗尽收尾、`excluded` 题不召回
+- 兜底规则各配至少一个单测：追问上限（`PRESSME_MAX_FOLLOWUP_DEPTH`，默认 3）、主问题上限（`PRESSME_MAX_QUESTIONS`，默认 12，追问不计入）、`evaluation_failed` 不中断且不计均分、会话内不重题、题库耗尽收尾、`excluded` 题不召回
 - 前端只渲染 API 下发的口径：均分、总分、强弱项阈值不得在前端重算；新视图 = `views/` 一个 `.vue` + `router.ts` 一行路由
 - CLI 不是第二套界面：只保留文件系统批量导入（`pressme import`）。新增能力只接 HTTP + 前端，不再往 CLI 加命令
 - 结构变更是破坏性变更：各域 `models.py` 改列/唯一键后，旧库不做迁移（视为脏数据），执行 `make reset-db` 重建。启动时 `init_db()` 会校验关键列并给出该指示
