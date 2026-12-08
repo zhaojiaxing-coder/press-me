@@ -78,7 +78,7 @@ Python 3.12 · FastAPI + SSE · SQLAlchemy 2.0 + PostgreSQL 16 / pgvector（HNSW
 - 前端只渲染 API 下发的口径：均分、总分、强弱项阈值不得在前端重算；新视图 = `views/` 一个 `.vue` + `router.ts` 一行路由
 - CLI 不是第二套界面：只保留文件系统批量导入（`pressme import`）。新增能力只接 HTTP + 前端，不再往 CLI 加命令
 - 结构变更是破坏性变更：各域 `models.py` 改列/唯一键后，旧库不做迁移（视为脏数据），执行 `make reset-db` 重建。启动时 `init_db()` 会校验关键列并给出该指示
-- 提交前 `make ci` 全绿。用例门槛分级：现阶段为 smoke（`/api/health` 200 + `content_hash` 拼接规范）；引擎与检索落地后，上述 6 条兜底规则各配用例，缺一即视为该能力未完成。只 `git add <明确路径>`，提交后 `git status` 确认清零
+- 提交前 `make ci` 全绿；交付时引用本次运行结果，若检查受阻则说明具体阶段。用例门槛分级：现阶段为 smoke（`/api/health` 200 + `content_hash` 拼接规范）；引擎与检索落地后，上述 6 条兜底规则各配用例，缺一即视为该能力未完成。只 `git add <明确路径>`，提交后 `git status` 确认清零
 
 ## ⚠️ Ask first
 
