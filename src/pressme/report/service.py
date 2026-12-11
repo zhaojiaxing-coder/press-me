@@ -20,7 +20,6 @@ from typing import Any
 from pressme.bank import service as bank_service
 from pressme.core.config import settings
 from pressme.core.db import session_scope
-from pressme.engine import rubric as rubric_module
 from pressme.engine import service as engine_service
 from pressme.engine.models import Session, SessionState
 from pressme.llm import LLMProvider, chat_with_retry, get_provider
@@ -88,7 +87,7 @@ def _mean(values: list[float]) -> float:
     return sum(values) / len(values) if values else 0.0
 
 
-def analyze(session: Session, config: rubric_module.Rubric) -> dict[str, Any]:
+def analyze(session: Session, config: engine_service.Rubric) -> dict[str, Any]:
     """把会话轮次聚合成纯数据（renderer 与 HTTP 共用一份口径）。"""
     turns = list(session.turns)
     turns_by_id = {turn.id: turn for turn in turns}
@@ -308,7 +307,7 @@ def _persist(
     analysis: dict[str, Any],
     view: ReportView,
     markdown: str,
-    config: rubric_module.Rubric,
+    config: engine_service.Rubric,
     *,
     force: bool,
 ) -> None:
@@ -387,7 +386,7 @@ def ensure_report(
         ):
             return None
 
-        config = rubric_module.load()
+        config = engine_service.load_rubric()
         analysis = analyze(session, config)
         comments, suggestions = _narrative(analysis, provider=provider)
         analysis["session_id"] = session.id

@@ -11,11 +11,18 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from pressme.core.config import settings
+from pressme.engine import rubric as engine_rubric
 from pressme.engine import session as engine_session
 from pressme.engine.models import Session, SessionState
+from pressme.engine.rubric import Rubric
 from pressme.engine.schemas import SessionSummary, SessionView
 from pressme.engine.session import SessionClosed, SessionNotFound
 from pressme.llm import LLMProvider
+
+
+def load_rubric() -> Rubric:
+    """报告域经此读取评分口径，不直接 import engine.rubric。"""
+    return engine_rubric.load()
 
 
 def create_session(
@@ -87,6 +94,7 @@ def finish_session(session_id: int) -> SessionView:
 
 
 __all__ = [
+    "Rubric",
     "SessionClosed",
     "SessionNotFound",
     "create_session",
@@ -95,5 +103,6 @@ __all__ = [
     "get_session_view",
     "iter_answer",
     "list_sessions",
+    "load_rubric",
     "validate_submission",
 ]
