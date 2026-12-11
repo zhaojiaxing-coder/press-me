@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Protocol
 
 from pressme.engine.models import Session
@@ -24,7 +25,7 @@ class ReportRenderer(Protocol):
 RENDERERS: dict[str, type] = {}
 
 
-def register_renderer(name: str) -> object:
+def register_renderer(name: str) -> Callable[[type], type]:
     def wrapper(cls: type) -> type:
         RENDERERS[name] = cls
         return cls

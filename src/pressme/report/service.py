@@ -95,7 +95,7 @@ def analyze(session: Session, config: rubric_module.Rubric) -> dict[str, Any]:
     answered = [turn for turn in turns if turn.answer_text is not None]
     scored = [turn for turn in answered if not turn.evaluation_failed and _load_scores(turn)]
 
-    dimensions: list[dict[str, object]] = []
+    dimensions: list[dict[str, Any]] = []
     for dim in config.dimensions:
         values = [
             scores[dim.key]
@@ -122,13 +122,13 @@ def analyze(session: Session, config: rubric_module.Rubric) -> dict[str, Any]:
         insufficient: list[str] = []
         for dim in config.dimensions:
             scored_items: list[Any] = []
-            values: list[float] = []
+            dim_values: list[float] = []
             for turn in items:
                 scores = _load_scores(turn)
                 if scores is not None and dim.key in scores:
                     scored_items.append(turn)
-                    values.append(scores[dim.key])
-            mean = _mean(values)
+                    dim_values.append(scores[dim.key])
+            mean = _mean(dim_values)
             topic_dims[dim.key] = round(mean, 3)
             evidence[dim.display] = [turn.turn_index for turn in scored_items]
             if len(items) < config.min_samples:

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Protocol
 
 from pressme.bank.models import Question
@@ -36,7 +37,7 @@ class Strategy(Protocol):
 STRATEGIES: dict[str, type] = {}
 
 
-def register_strategy(name: str) -> object:
+def register_strategy(name: str) -> Callable[[type], type]:
     def wrapper(cls: type) -> type:
         STRATEGIES[name] = cls
         return cls
