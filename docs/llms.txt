@@ -1,0 +1,62 @@
+# press-me
+
+> press-me 是一个简历驱动的 AI 模拟面试官：把你的简历与自有题库喂给模型，按你的项目出题，回答含糊就追问细节、答错就引导纠正、答透就再深一层，最后给出准确性 / 深度 / 表达 / 真实性四维评分与弱项清单。
+
+## 项目定位
+
+- 形态：单人本地工具，FastAPI + PostgreSQL/pgvector 后端，Vue 3 前端，SSE 流式面试。
+- 不做什么：无登录、无多租户、不做通用聊天、不做 RAG 文档问答、不抓取第三方网站。
+- 适用场景：后端 / 全栈校招技术面练习；语料来自你自己的项目与题库。
+
+## 核心概念
+
+- **题库（question bank）**：三通道导入（本地 md/xml、外部 URL、飞书文件夹）到统一 schema；BM25 + pgvector 混合检索，RRF 融合去重；支持排除标记与异步嵌入。
+- **简历画像（profile）**：本地 pypdf 解析简历为技能与项目结构，可 JSON 原地校正；无画像时降级为通用题库模式。
+- **面试状态机（session）**：显式状态机驱动 出题 → 评估 → 追问/换题 → 收尾；可中断恢复。
+- **结构化评估（grader）**：单次模型调用同时产出分数、追问决策与当轮反馈，避免分数与反馈口径不一致。
+- **硬规则**：追问 ≤3 层、主问题 ≤12、题库耗尽收尾、`excluded` 题不召回、会话内不重题；这些规则在状态机层兜底，优先于模型决策。
+- **报告（report）**：按 rubric 权重聚合四维均分、专题强弱项、失败轮单列、改进建议；Markdown 落盘并保留结构化快照。
+
+## 工作原理
+
+1. 导入语料，生成统一题目并按需嵌入。
+2. 创建会话，按画像与技能信号选题。
+3. 用户回答，SSE 流依次返回 `feedback`（当轮反馈）→ `done`（评分与决策）→ `question`（下一题）。
+4. 状态机根据决策继续追问、换题或收尾；达到上限或题库耗尽时结束。
+5. 结束后生成四维报告，可跨会话对比弱项。
+
+## 常用命令
+
+```bash
+make pg-up      # 起 PostgreSQL 16 + pgvector
+make setup      # 建环境 + 灌 20 条示例题（无需 API Key）
+make web        # 构建前端工作台（Node 22+）
+make serve      # http://localhost:8000
+make ci         # ruff + mypy + pytest + vue-tsc + vitest + wheel
+make reset-db   # 结构变更后重建 schema
+```
+
+## 关键文件
+
+- `openspec/specs/`：7 个能力规格（现行行为契约）。
+- `docs/architecture.md`：分层、数据流、扩展点。
+- `src/pressme/engine/`：状态机、评估、选题策略。
+- `src/pressme/bank/`：导入通道与混合检索。
+- `src/pressme/report/`：聚合与 Markdown 渲染。
+- `src/pressme/llm/`、`src/pressme/embedding/`：供应商协议与 mock。
+
+## 常见问题
+
+- **没有 API Key 能跑吗？** 能。接口可运行，评估轮会标 `evaluation_failed` 并以换题继续；测试全部使用录放 mock。
+- **支持哪些模型？** 通过 `LLMProvider` / `EmbeddingProvider` 协议接入 DashScope（默认）与 Ollama，新增供应商是「新文件 + 注册表登记」。
+- **数据会上传吗？** 简历在本地解析；题库与简历原文只落本地库，不进入仓库与云端。
+- **为什么不用 SQLite？** 检索依赖 pgvector，存储统一为 PostgreSQL 16 + pgvector 单栈。
+
+## 链接
+
+- README: https://github.com/zhaojiaxing-coder/press-me
+- 架构: https://github.com/zhaojiaxing-coder/press-me/blob/main/docs/architecture.md
+- 规格: https://github.com/zhaojiaxing-coder/press-me/tree/main/openspec/specs
+- 贡献: https://github.com/zhaojiaxing-coder/press-me/blob/main/CONTRIBUTING.md
+- 安全: https://github.com/zhaojiaxing-coder/press-me/blob/main/SECURITY.md
+- License: MIT

@@ -180,7 +180,7 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 | 画像 | 中文简历样本 → 断言技能去重、项目字段、教育；扫描件 422 不写库；PATCH 只覆盖显式字段并标记 `manually_edited`，`raw_text` 不出现在任何响应 | 否 |
 | 前端 | Vitest：SSE 分帧、输入判定、画像 JSON 字段定位、组件级断言（报告缺失轮、报告深链自动加载、追问气泡缩进、画像导入与校正） | 否 |
 
-测试基线原则（分阶段）：现阶段用例门槛为 smoke——服务可启动（`/api/health` 200）与跨通道去重规范（`content_hash` 拼接）。引擎与检索落地后，每条「兜底规则」（追问上限随配置、主问题上限、evaluation_failed 不中断且不计均分、嵌入失败降级 BM25、会话内不重题、题库耗尽收尾、excluded 题不召回）必须有对应用例，缺一条即视为该能力未完成；对声称的守卫，变异测试验证（种假违规 → 测试翻红）。
+测试基线原则：引擎与检索已落地，每条「兜底规则」（追问上限随配置、主问题上限、evaluation_failed 不中断且不计均分、嵌入失败降级 BM25、会话内不重题、题库耗尽收尾、excluded 题不召回）均有对应用例，缺一条即视为该能力未完成；报告口径（权重、阈值、样本不足、失败轮排除、重生成归档）同样有断言。对声称的守卫，变异测试验证（种假违规 → 测试翻红）。
 
 > 文档层与产品层待办（不在本清单重复）见 [docs/todo.md](todo.md)。
 >
@@ -188,7 +188,7 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 
 ## 6. 部署形态与实现状态
 
-**目标形态**：单人本地工具，`docker compose up` 一键起 API + PostgreSQL/pgvector 两服务，PG 数据落盘卷；前端在 Dockerfile 多阶段构建中由 `node:22-slim` 编译为静态产物，运行镜像只含 Python，不引 Node 运行时。CI：Gitee GO 跑 ruff + mypy --strict + pytest（全离线，LLM 走录放 mock、嵌入走确定性 mock，不调真实 API）。
+**目标形态**：单人本地工具，`docker compose up` 一键起 API + PostgreSQL/pgvector 两服务，PG 数据落盘卷；前端在 Dockerfile 多阶段构建中由 `node:22-slim` 编译为静态产物，运行镜像只含 Python，不引 Node 运行时。CI：GitHub Actions 跑 ruff + mypy --strict + pytest（全离线，LLM 走录放 mock、嵌入走确定性 mock，不调真实 API）。
 
 **当前骨架与目标的差距**（实现 question-bank 时一并收口，此前部署文件不代表目标形态）：
 
@@ -198,7 +198,8 @@ frontend/                  # 前端工程（Vue 3 + TS + Vite，独立 package.j
 - ~~CLI 命令树~~ 已收缩为单一职责：只保留 `pressme import <文件|目录>`（文件系统批量，前端做不到）与 `version`；统计/检索/排除/面试/报告一律走 HTTP 与工作台，不再维护第二套入口；
 - ~~`max_turns` 更名 `max_questions`、`InterviewScore` 四固定列改 JSON~~ 已收口：配置字段与模型均跟随 `config/rubric.yaml`（扩展点 #5 的「改配置零代码」由此成立）。
 - ~~前端骨架页未挂载、`GET /` 404~~ 已收口：`frontend/`（Vue 3 + TS）构建产物由 FastAPI 挂载，未构建时 `/` 返回提示页，深链回落与 `/api` 优先级均有回归用例；骨架页已删除。
-- ~~画像只能读不能改~~ 已收口：`profile/` 本地解析 PDF、`/api/profiles` 提供导入 / current / PATCH，画像页可 JSON 原地校正并定位字段错误；简历原文与来源路径只留库、不进响应。选题信号属引擎消费侧，见 todo。
+- ~~画像只能读不能改~~ 已收口：`profile/` 本地解析 PDF、`/api/profiles` 提供导入 / current / PATCH，画像页可 JSON 原地校正并定位字段错误；简历原文与来源路径只留库、不进响应。画像选题信号已由 `engine/strategies/skill_first.py` 消费：技能与项目文本作为查询走混合检索。
+- ~~面试与报告接口是 501 占位~~ 已收口：`engine/session.py` 显式状态机 + `grader.py` 单次调用评估 + `strategies/skill_first.py` 画像选题；`report/service.py` 聚合四维均分与专题强弱项，`renderers/markdown.py` 落盘 `data/reports/`，结构化快照写 `interview_scores.report_json`。SSE 固定 feedback → done → question；追问上限、主问题上限、题库耗尽在状态机层兜底。
 - ~~查询词每次现场嵌入都重复计费~~ 已收口：`embedding/query_cache.py` 按 provider / 模型 / 维度 / 原查询词做有界 TTL+LRU 缓存，失败不缓存，模型切换由 key 隔离；`reset_providers()` 同时清空。
 - ~~导入只支持本地 md/xml，URL 通道为 501~~ 已收口（飞书仍为 501）：`bank/ingest/web_url.py` 先判 `robots.txt`（Disallow 命中不抓正文）、15s 超时按失败报原因、同域内容请求 ≥2s 礼貌延迟；正文按 h1-h6 层级转 markdown 后交给 `parse_markdown`，与本地 md 通道共用同一份切题实现，`source = url:<域名>`。落库口径抽为 `service._persist`，三通道共用。
 - ~~LLM 只有协议与注册表，没有可用实现~~ 已收口：`llm/` 补齐 DashScope（OpenAI 兼容模式）、Ollama、录放 mock 三实现，`get_provider()` 按 `PRESSME_LLM_PROVIDER` 取并缓存实例；错误统一成 `LLMError` 层级并带 `retryable`，`chat_with_retry` 是唯一重试入口（只重试 `retryable=True`，至多 2 次）。认证头随请求走而非随 client，client 可注入后 key 变更仍立即生效。录放 mock 以「消息 + json_mode 的 hash」为键，录制模式把真实响应落盘后即可离线回放。供应商隔离有结构守护：`engine/` 与 `report/` import 具体实现即翻红。
