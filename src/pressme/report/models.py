@@ -31,3 +31,5 @@ class InterviewScore(Base):
     tokens_in: Mapped[int] = mapped_column(Integer, default=0)
     tokens_out: Mapped[int] = mapped_column(Integer, default=0)
     summary_md: Mapped[str] = mapped_column(Text, default="")
+    # 完整 ReportView 快照：重新读取时不必重算或重调模型
+    report_json: Mapped[str] = mapped_column(Text, default="")

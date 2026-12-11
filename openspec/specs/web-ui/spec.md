@@ -4,7 +4,7 @@
 
 把面试会话、报告、题库与画像暴露为可在浏览器操作的单一工作台。前端是独立 TypeScript 工程，构建产物由 FastAPI 静态挂载；本规格定义视图契约、流式渲染、错误降级与「不复制后端口径」的边界。
 
-**状态**：已实现工作台外壳与 5 个视图（面试 / 会话 / 报告 / 题库 / 画像），构建产物由 FastAPI 挂载；业务接口未实现时按 501 降级，不伪造数据。原静态骨架页已删除，不保留第二套界面。画像导入、结构化展示与 JSON 原地校正已接通并带字段级校验；剩余缺口见 `docs/todo.md`。
+**状态**：已实现工作台外壳与 5 个视图（面试 / 会话 / 报告 / 题库 / 画像），构建产物由 FastAPI 挂载；会话、回答提交与报告接口均已接通，不伪造数据。原静态骨架页已删除，不保留第二套界面。画像导入、结构化展示与 JSON 原地校正已接通并带字段级校验；剩余缺口见 `docs/todo.md`。
 
 ## 技术选型
 
@@ -28,15 +28,15 @@ Vue 3（Composition API + `<script setup lang="ts">`）+ Vite + TypeScript（`st
 | 资源 | 端点 | 归属 | 状态 |
 |---|---|---|---|
 | 运行期口径（分制 / 权重 / 字数与主问题上限） | `GET /api/meta` | interview-engine | 契约已定义，端点已实现 |
-| 会话启动 / 恢复 / 结束 / 列表 | `POST /api/sessions`、`GET /api/sessions/{id}`、`POST /api/sessions/{id}/finish`、`GET /api/sessions` | interview-engine | 契约已定义（该规格「HTTP 接口」节）；仅 `POST /sessions` 占位 501，其余未注册 |
-| 回答提交（SSE） | `POST /api/sessions/{id}/answer` | interview-engine | 契约已定义；端点占位 501 |
-| 报告 | `GET /api/sessions/{id}/report`、`GET /api/reports`、`POST /api/sessions/{id}/report/regen` | report | 契约已定义；仅 `GET /sessions/{id}/report` 占位 501，其余未注册 |
+| 会话启动 / 恢复 / 结束 / 列表 | `POST /api/sessions`、`GET /api/sessions/{id}`、`POST /api/sessions/{id}/finish`、`GET /api/sessions` | interview-engine | 已实现 |
+| 回答提交（SSE） | `POST /api/sessions/{id}/answer` | interview-engine | 已实现，事件顺序 feedback → done → question |
+| 报告 | `GET /api/sessions/{id}/report`、`GET /api/reports`、`POST /api/sessions/{id}/report/regen` | report | 已实现（200 / 202 生成中 / 404 未生成） |
 | 题库导入 / 排除 / 统计 / 检索 | `POST /api/bank/import`、`PATCH /api/questions/{id}`、`GET /api/bank/stats`、`POST /api/bank/exclude`、`GET /api/questions`、`GET /api/search` | question-bank | 契约已定义（该规格「HTTP 接口」节）；三通道导入与统计 / 排除 / 题目浏览 / 检索均已实现（feishu 返回 202 + 轮询） |
 | 画像导入 / 校正 | `POST /api/profiles`、`PATCH /api/profiles/{id}`、`GET /api/profiles/current` | resume-profile | 已注册：本地 PDF 解析、当前画像、原地 PATCH（`manually_edited`） |
 
 > 口径原则：HTTP 契约由各归属能力规格定义（CLI 只承担文件系统批量导入，与 file 通道语义等价），本规格只依赖响应形态，不复述业务规则；新增端点时改归属规格，不改本表以外的内容。
 >
-> 降级现状：未注册端点返回 JSON 404（已实现，smoke 有回归用例）；501 仅来自 3 个占位端点（会话创建 / 回答提交 / 报告）；导入三通道均已实现。前端对 501 之外的「能力不可用」响应同样按「错误边界与安全」行内降级，不伪造数据。
+> 降级现状：未注册端点返回 JSON 404（已实现，smoke 有回归用例）；面试、报告与导入主链路均已实现；飞书通道仍返回 202 + 轮询。前端对「能力不可用」响应按「错误边界与安全」行内降级，不伪造数据。
 
 ## Requirements
 

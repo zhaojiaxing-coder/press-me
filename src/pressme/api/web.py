@@ -58,7 +58,7 @@ make serve    # 然后刷新本页</code></pre>
     <div class="links">
       <a href="/api/health">/api/health</a>
       <a href="/docs">API 文档</a>
-      <a href="https://gitee.com/have-a-cup-of-java11/press-me">仓库</a>
+      <a href="https://github.com/zhaojiaxing-coder/press-me">仓库</a>
     </div>
   </main>
 </body>

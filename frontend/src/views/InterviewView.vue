@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
 import Bubble from '../components/Bubble.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -12,6 +13,7 @@ import { isSendEnabled, shouldSubmitOnEnter } from '../utils/composer'
 const maxAnswerChars = ref(8000)
 
 const store = useSessionStore()
+const route = useRoute()
 const answer = ref('')
 const composing = ref(false)
 const scroller = ref<HTMLElement | null>(null)
@@ -94,6 +96,10 @@ onMounted(() => {
   void scrollToBottom(true)
   textarea.value?.focus()
 
+  // 会话列表「继续」入口：按 query 恢复未完成的面试
+  const fromQuery = Number(route.query.session)
+  if (Number.isFinite(fromQuery) && fromQuery > 0) void store.load(fromQuery)
+
   void api<MetaView>('/meta')
     .then((meta) => {
       maxAnswerChars.value = meta.max_answer_chars
@@ -121,7 +127,7 @@ onMounted(() => {
     <EmptyState
       v-if="!store.view"
       title="还没有进行中的面试"
-      hint="启动一场技术面：出题锚定题库与画像，回答后按 rubric 评估并决定追问或换题。面试引擎未实现时，此操作会返回 501 而不是伪造对话。"
+      hint="启动一场技术面：出题锚定题库与画像，回答后按 rubric 评估并决定追问或换题。"
     >
       <button class="btn primary" :disabled="store.busy" @click="store.start()">
         {{ store.busy ? '启动中…' : '开始面试' }}

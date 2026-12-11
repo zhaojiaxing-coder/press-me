@@ -251,4 +251,4 @@ FeedbackPayload = {content}        # 增量片段，拼接后等于 verdict.feed
 ErrorPayload    = {code, message, retryable}
 ```
 
-错误语义：空回答或超过 `PRESSME_MAX_ANSWER_CHARS` → 400；非 `questioning` 状态提交 → 409；会话不存在 → 404；能力未实现 → 501。
+错误语义：空回答或超过 `PRESSME_MAX_ANSWER_CHARS` → 400；非 `questioning` 状态提交 → 409；会话不存在 → 404；上下文超预算 → SSE `error{code:"context_overflow"}`。

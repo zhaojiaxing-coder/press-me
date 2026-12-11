@@ -58,11 +58,21 @@ onMounted(() => void refresh())
         <tbody>
           <tr v-for="item in sessions" :key="item.id">
             <td class="mono">#{{ item.id }}</td>
-            <td>{{ stateLabel[item.state] ?? item.state }}</td>
+            <td>
+              {{ stateLabel[item.state] ?? item.state }}
+              <span v-if="item.stale" class="tag">已搁置</span>
+            </td>
             <td>{{ item.interview_type }}</td>
             <td class="mono">{{ item.main_question_count }}</td>
             <td class="muted">{{ item.created_at }}</td>
             <td style="text-align: right">
+              <button
+                v-if="item.state === 'questioning'"
+                class="btn ghost"
+                @click="router.push({ path: '/', query: { session: item.id } })"
+              >
+                继续
+              </button>
               <button class="btn ghost" @click="router.push(`/report/${item.id}`)">报告</button>
             </td>
           </tr>

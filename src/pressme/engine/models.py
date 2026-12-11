@@ -30,6 +30,8 @@ class Session(Base):
     interview_type: Mapped[str] = mapped_column(String(50), default="technical")
     strategy: Mapped[str] = mapped_column(String(50), default="skill_first")
     state: Mapped[str] = mapped_column(String(20), default=SessionState.CREATED.value)
+    # max_questions / exhausted / manual / covered：报告据此标注「题库覆盖不足」
+    finished_reason: Mapped[str | None] = mapped_column(String(30), nullable=True)
     report_md_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

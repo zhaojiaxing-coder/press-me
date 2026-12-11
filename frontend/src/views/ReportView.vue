@@ -6,7 +6,7 @@ import { RadarChart } from 'echarts/charts'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { ECharts } from 'echarts/core'
 
-import { api } from '../api/client'
+import { ApiError, api } from '../api/client'
 import { useResource } from '../composables/useResource'
 import EmptyState from '../components/EmptyState.vue'
 import type { MetaView, ReportView } from '../api/types'
@@ -30,10 +30,14 @@ void api<MetaView>('/meta')
     /* meta 不可用时仅影响雷达外圈刻度，不影响分数本身 */
   })
 
-const { data: report, loading, error, refresh } = useResource<ReportView>(() => {
+const { data: report, loading, error, status, refresh } = useResource<ReportView>(() => {
   const id = sessionId.value
   if (!id) return Promise.reject(new Error('缺少会话 id：填入会话编号后加载'))
-  return api<ReportView>(`/sessions/${id}/report`)
+  return api<ReportView & { state?: string }>(`/sessions/${id}/report`).then((data) => {
+    // 202 是「生成中」而不是报告正文：转成 ApiError，交给 useResource 的 status 分支
+    if (data.state === 'generating') throw new ApiError(202, '报告生成中')
+    return data as ReportView
+  })
 })
 
 async function draw(view: ReportView): Promise<void> {
@@ -116,7 +120,17 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div v-if="error" class="notice error" style="margin-top: 14px">{{ error }}</div>
+    <div v-if="status === 202" class="notice" style="margin-top: 14px">
+      报告生成中，请稍候刷新。
+    </div>
+    <div v-else-if="status === 404" class="notice" style="margin-top: 14px">
+      报告尚未生成：完成一场面试后自动生成。
+    </div>
+    <div
+      v-else-if="error"
+      class="notice error"
+      style="margin-top: 14px"
+    >{{ error }}</div>
 
     <EmptyState
       v-if="!report"

@@ -41,7 +41,7 @@ class MetaModel(BaseModel):
 
 @router.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "stage": "question-bank"}
+    return {"status": "ok", "stage": "interview-engine"}
 
 
 @router.get("/meta", response_model=MetaModel)

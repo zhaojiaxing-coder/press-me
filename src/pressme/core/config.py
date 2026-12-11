@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # 存储：唯一支持 PostgreSQL + pgvector（SQLite 已移除）
     db_url: str = "postgresql+psycopg://pressme:pressme@localhost:5432/pressme"
 
+    # 报告 Markdown 落盘目录；重新生成时旧版归档到 history/
+    report_dir: Path = Path("data/reports")
+
     # 前端静态目录；空表示用包内默认（src/pressme/web/dist）
     web_dir: Path | None = None
 

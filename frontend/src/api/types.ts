@@ -33,6 +33,7 @@ export interface SessionSummary {
   interview_type: string
   created_at: string
   main_question_count: number
+  stale?: boolean
 }
 
 export interface DimensionScore {

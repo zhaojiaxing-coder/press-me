@@ -22,7 +22,11 @@ UPSTREAM = {"api", "cli"}
 # 协议签名强制的跨域 models 引用：新增前先问能否改走对方 service 窄视图
 WHITELIST = {
     ("engine/strategies/base.py", "pressme.bank.models"),  # Strategy.next_question 返回 Question
+    ("engine/strategies/skill_first.py", "pressme.bank.models"),  # 实现同一协议
+    ("engine/session.py", "pressme.bank.models"),  # question_text 读取 Question.title/body
     ("report/renderers/base.py", "pressme.engine.models"),  # ReportRenderer.render 接收 Session
+    ("report/renderers/markdown.py", "pressme.engine.models"),  # 实现同一协议
+    ("report/service.py", "pressme.engine.models"),  # 聚合读取 Session/Turn 与状态枚举
 }
 
 # 规格 llm-provider「消费方只面向协议编程」：引擎与报告只能经 LLMProvider 调用模型。

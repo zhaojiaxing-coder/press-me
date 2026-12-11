@@ -1,8 +1,7 @@
 """冒烟测试：服务可启动、静态挂载边界、跨通道去重规范。
 
-用例门槛分级见 AGENTS.md「提交前检查」：现阶段为 smoke；
 6 条兜底规则（追问上限 / 主问题上限 / evaluation_failed / 会话内不重题 /
-题库耗尽收尾 / excluded 不召回）随 interview-engine 落地逐条补齐。
+题库耗尽收尾 / excluded 不召回）由 tests/engine 下的用例逐条覆盖。
 """
 
 from __future__ import annotations
@@ -52,7 +51,7 @@ def test_spa_deeplink_served_by_mount(web_client: TestClient) -> None:
 
 def test_unknown_api_path_returns_json_404(web_client: TestClient) -> None:
     """未注册 /api/* 不得被 SPA 回落吞成 200 HTML，也不得报 405。"""
-    for method, path in (("GET", "/api/typo"), ("POST", "/api/sessions/1/finish")):
+    for method, path in (("GET", "/api/typo"), ("POST", "/api/sessions/1/unknown-action")):
         resp = web_client.request(method, path)
         assert resp.status_code == 404, (method, path, resp.status_code)
         assert resp.headers["content-type"].startswith("application/json")
