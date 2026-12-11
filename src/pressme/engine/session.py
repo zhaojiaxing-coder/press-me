@@ -17,7 +17,8 @@ from typing import Any
 from pressme.bank.models import Question
 from pressme.core.config import settings
 from pressme.core.db import session_scope
-from pressme.engine import grader, rubric as rubric_module
+from pressme.engine import grader
+from pressme.engine import rubric as rubric_module
 from pressme.engine.models import Session, SessionState, Turn
 from pressme.engine.strategies import build_strategy
 from pressme.engine.strategies.base import Strategy

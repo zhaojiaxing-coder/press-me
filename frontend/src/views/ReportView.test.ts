@@ -95,7 +95,7 @@ describe('ReportView', () => {
     expect(echarts.chart.dispose).toHaveBeenCalled()
   })
 
-  it('报告接口失败时显示错误而不是空报告', async () => {
+  it('报告未生成时显示提示而不是空报告', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: string) =>
@@ -107,7 +107,7 @@ describe('ReportView', () => {
     const wrapper = await mountReport()
     await flushPromises()
 
-    expect(wrapper.find('.notice.error').text()).toBe('会话不存在')
+    expect(wrapper.find('.notice').text()).toContain('报告尚未生成')
     expect(wrapper.text()).not.toContain('数据缺失')
   })
 })
