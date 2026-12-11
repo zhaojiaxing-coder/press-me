@@ -1,0 +1,60 @@
+name: Bug report
+description: 报告可复现的问题
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。涉及安全漏洞时请不要开公开 issue，见 SECURITY.md。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 发生了什么
+      description: 实际行为与预期行为
+      placeholder: 例如：提交回答后 SSE 没有收到 done 事件
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. make pg-up && make setup
+        2. 创建会话 ...
+        3. 提交回答 ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志 / 截图
+      description: 服务端报错、浏览器控制台、SSE 原始事件
+      render: shell
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / 提交
+      placeholder: 例如 0.1.0 或 git commit hash
+    validations:
+      required: true
+  - type: dropdown
+    id: llm
+    attributes:
+      label: LLM / Embedding Provider
+      options:
+        - mock（离线测试）
+        - dashscope
+        - ollama
+        - 未配置
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 确认
+      options:
+        - label: 我已搜索过现有 issue
+          required: true
+        - label: 我没有在 issue 中粘贴真实简历、题库原文或 API Key
+          required: true

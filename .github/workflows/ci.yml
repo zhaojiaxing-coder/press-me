@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # 与 docker-compose.yml 一致：官方 PostgreSQL 16 + 预装 pgvector 镜像。
+        # 测试用例连的是 pressme_test 库，conftest 会自行建库并 CREATE EXTENSION vector。
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: pressme
+          POSTGRES_PASSWORD: pressme
+          POSTGRES_DB: pressme
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U pressme -d pressme"
+          --health-interval=3s
+          --health-timeout=3s
+          --health-retries=20
+    env:
+      PRESSME_TEST_DB_URL: postgresql+psycopg://pressme:pressme@localhost:5432/pressme_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check src tests
+      - name: Type check
+        run: mypy src
+      - name: Test（全离线：LLM / 嵌入走 mock，无密钥）
+        run: pytest -q
+      - name: Wheel 资源自检
+        run: python scripts/check_wheel.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Type check
+        run: npm run type-check
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build

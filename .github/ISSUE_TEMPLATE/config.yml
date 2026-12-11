@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全问题（私下报告）
+    url: https://github.com/zhaojiaxing-coder/press-me/security/advisories/new
+    about: 不要用公开 issue 报告漏洞
+  - name: 设计文档与规格
+    url: https://github.com/zhaojiaxing-coder/press-me/tree/main/docs
+    about: 先读架构与现行规格，再提实现类问题
